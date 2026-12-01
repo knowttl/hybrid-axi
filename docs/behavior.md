@@ -13,8 +13,7 @@ An empty feed explicitly reports zero; authentication, permission, quota and ser
 If account reads succeed but the feed fails, home retains account context with `status: partial` and an unavailable feed carrying the structured error.
 `home --offline` and session hooks read local profile status without HTTP or resolving credential files.
 Unconfigured home explains setup without making API calls.
-The `readOnly` field in `home` and `auth status` describes named write policy.
-With a file profile, passthrough writes remain open when `HYBRID_AXI_READ_ONLY` is unset, empty, `0` or `false`, even if `readOnly` is `true`.
+See [profile write policy](configuration.md#profile-write-policy) for the meaning of `readOnly` in `home` and `auth status`.
 The `bin` identity is the absolute executable path with only the home directory boundary collapsed to `~`.
 
 ## Doctor and quota
@@ -207,12 +206,20 @@ Named and raw reads share transport, decoders, redaction and output policies.
 Full URLs, encoded or traversing paths, binary routes, the mixed generic artifact route, consuming matches, refreshes, writes and unbound operations are blocked.
 Raw reads cannot supply headers, credentials, origins or larger budgets.
 
-`api post`, `api put`, `api patch` and `api delete <path>` accept the same relative path forms and send one request to any path under `/api/v2`, or `/api/labs` with `--labs`.
+## API passthrough writes
+
+The `api post`, `api put`, `api patch` and `api delete` commands take one path relative to `/api/v2` or, with `--labs`, relative to `/api/labs`.
+Omit the API prefix and use a path such as `search/terms` or `/search/terms`.
+Full URLs, fragments, encoded path segments and traversal are rejected.
 Existing query escapes, bare keys and repeated keys retain their spelling and order.
 Literal apostrophes are sent as `%27` and question marks inside the query are accepted.
-`--body <json>` sends JSON as `application/json`; `--form <json-object>` sends string, number or boolean fields as `application/x-www-form-urlencoded`, repeating a field for each array entry.
+Percent-encode query characters such as spaces and `#`.
+Omit both body flags to send no body.
+`--body <json>` validates the JSON and sends the supplied text unchanged as `application/json`.
+`--form <json-object>` sends string, number or boolean fields as `application/x-www-form-urlencoded`, repeating a field for each array entry.
+Choose the format the endpoint expects. The pinned stable API uses form fields for endpoints such as `search/terms`, and the pinned Labs API uses JSON where a body is specified.
 The two body flags are mutually exclusive, and invalid JSON fails before credentials are resolved.
 Form numbers must be finite and form integers must be within JavaScript's safe integer range.
-No write scope, preview, `--confirm` or journal is required; output is the method, path, HTTP status and redacted decoded result, with an empty or 204 body as `null`.
-`HYBRID_AXI_READ_ONLY=true` and environment-only profiles refuse these writes with `WRITES_DISABLED` before any request.
+Output includes the method, path without its query, HTTP status and redacted JSON result. An empty response body or HTTP 204 returns `result: null`.
+Forced read-only and environment-only profiles refuse these writes with `WRITES_DISABLED` before credentials are resolved. See [profile write policy](configuration.md#profile-write-policy) and [passthrough safety](safety.md#api-passthrough-writes).
 Passthrough writes share the transport origin, TLS, redirect, byte, request and deadline bounds, and are never retried or replayed.

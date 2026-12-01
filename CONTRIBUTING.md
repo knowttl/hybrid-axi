@@ -2,7 +2,6 @@
 
 Keep changes focused and describe the problem, resulting behavior, scope, and verification in the pull request.
 Follow [the design](docs/design.md); the operation ledger is evidence, not permission to expose arbitrary HTTP.
-The `api post`, `api put`, `api patch` and `api delete` passthrough is the one free-path surface: it stays on the reviewed origin and API prefixes, sends writes without write gates and is refused only by `HYBRID_AXI_READ_ONLY` or an environment-only profile.
 See [README](README.md) for onboarding, [behavior notes](docs/behavior.md) for shipped contracts and the [generated command reference](docs/commands.md) for every leaf.
 
 ## TypeScript conventions

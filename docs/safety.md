@@ -16,11 +16,8 @@ See [guarded writes and artifact handling](design.md#guarded-writes-and-artifact
 
 ## API passthrough writes
 
-`api post`, `api put`, `api patch` and `api delete <path>` send one request to any path under `/api/v2`, or `/api/labs` with `--labs`.
-They need no write scope, preview, `--confirm` or journal, and never pass through the shared coordinator.
-`HYBRID_AXI_READ_ONLY=1` or `true` refuses them before credentials are resolved.
-Environment-only profiles cannot send them; select a file profile.
-They are never replayed; an ambiguous outcome must be checked before sending again.
+[API passthrough writes](behavior.md#api-passthrough-writes) require no write scope, preview, confirmation, approval hook or journal.
+See [profile write policy](configuration.md#profile-write-policy) for the file profile requirement and forced read-only settings.
 
 ## Operation matrix
 
@@ -34,8 +31,6 @@ They are never replayed; an ambiguous outcome must be checked before sending aga
 Preview also requires the operation's configured write scope.
 YARA update/delete previews read current rule state; download and consuming-match previews make no HTTP request.
 There is no environment allow-write gate.
-`HYBRID_AXI_READ_ONLY=1` or `true` forces read-only for named and passthrough writes; unknown nonempty values fail closed.
-A complete environment profile always remains read-only.
 
 ## Read exceptions and artifacts
 

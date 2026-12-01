@@ -176,16 +176,11 @@ Additional command contracts are:
 | `hunting matches` | See [shipped hunting behavior](behavior.md#experimental-hunting). | See [hunting field selections](behavior.md#experimental-hunting). |
 | `feed latest` | See [shipped feed behavior](behavior.md#reports-feeds-and-reviewed-raw-reads). | See [feed field selections](../src/report-catalogue.ts). |
 | `api get <path>` | Relative API path plus `--labs` when appropriate; reviewed read-only GET bindings, validated query schema and normal output/transport policy. | Operation-specific fields |
-| `api post/put/patch/delete <path>` | Relative API path plus `--labs` when appropriate; free path under the reviewed prefixes, optional JSON `--body` or `--form`; sent once without write gates. | method, path, status, result |
+| `api post/put/patch/delete <path>` | See [passthrough behavior](behavior.md#api-passthrough-writes). | method, path, status, result |
 
 `api get` refuses binary routes, mixed-effect `/file/{type}`, refresh, consuming matches, unbound paths and full URLs; the HTTP method alone is insufficient authorization.
-`api post`, `api put`, `api patch` and `api delete` send writes as freely as reads by owner decision (2026-11-30): no profile allowlist, preview, `--confirm`, approval hook or journal.
-They bypass the shared coordinator through a separate transport branch instead of loosening it, so named write commands keep every gate.
-The `readOnly` field in `home` and `auth status` describes named writes.
-File profiles can send passthrough writes with `HYBRID_AXI_READ_ONLY` unset, empty, `0` or `false`, even if `readOnly` is `true`.
-`HYBRID_AXI_READ_ONLY=1` or `true` and environment-only profiles refuse passthrough writes.
-Invalid read-only settings fail closed.
-Full URLs, encoded or traversing paths and paths outside `/api/v2` and `/api/labs` are rejected.
+By owner decision (2026-11-30), passthrough writes reach the shared HTTPS sender through a separate transport entry point.
+Named writes still pass through the shared coordinator and require bound-write authorization.
 Drive-prefixed paths get a Git Bash conversion hint before credential resolution; examples omit the leading slash.
 Raw reads cannot change credentials, origin, headers or budgets.
 `hash search --hashes-file` uses the deprecated `/search/hashes` operation because the requested bulk behavior has no equivalent stable bulk replacement in this snapshot; document that warning.
@@ -222,7 +217,7 @@ Do not manufacture quota values, reset times or universal numeric rate limits.
 
 ## Guarded writes and artifact handling
 
-Default read-only includes keys with elevated upstream privileges.
+Named writes are read-only by default, including with elevated upstream keys.
 Follow vectra-axi's coordinator: hand-enabled immutable profile operation allowlist, forced read-only override, preview, exact-target confirmation and durable redacted journal.
 The coordinator snapshots the selected file profile's scope; environment profiles cannot enable writes, and host approval cannot widen that scope.
 An empty allowlist denies all guarded operations, including guarded downloads; flags cannot widen policy.
@@ -280,7 +275,7 @@ The archive/password discrepancy is documented in the decisions below, without b
 
 Every operation appears once below, keyed by source, method/path and the upstream operation ID.
 `read` is reviewed query behavior, including the explicitly approved quick-scan exception; `write` is guarded behavior for named commands and `blocked` has no named command or `api get` route.
-Any non-GET operation, whatever its classification here, can still be sent through the ungated `api` write passthrough.
+Ledger classifications govern named commands and `api get`. See [passthrough behavior](behavior.md#api-passthrough-writes) for free-path POST, PUT, PATCH and DELETE requests.
 For the single mixed artifact operation, effect is resolved from an exhaustive type allowlist before credentials or transport; its default disposition is write.
 Blocked rows identify replacements or explain exclusions; they do not silently add unsupported features.
 

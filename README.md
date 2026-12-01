@@ -92,9 +92,7 @@ The [generated command reference](docs/commands.md) lists every leaf, flag, defa
 
 Named write commands are read-only by default; they require a file profile with `writes.allowWrites: true` and an exact `writes.operations` allowlist.
 Preview first, then repeat with `--execute --confirm '<exact preview confirmation>'`.
-`api post`, `api put`, `api patch` and `api delete <path>` send to any path under `/api/v2`, or `/api/labs` with `--labs`, as freely as reads: no write scope, preview, confirmation or journal.
-Environment-only profiles cannot send passthrough writes; select a file profile.
-`HYBRID_AXI_READ_ONLY=true` refuses every API write, including the passthrough; environment profiles cannot enable writes.
+[API passthrough writes](docs/behavior.md#api-passthrough-writes) are ungated with a file profile unless forced read-only is enabled.
 There are no `HYBRID_AXI_ALLOW_*` environment gates.
 Quick-scan file and URL commands are read exceptions that transmit supplied data even under read-only policy.
 Sandbox submissions can make the sample and report visible to the community.
@@ -114,10 +112,7 @@ See the [write gate matrix](docs/safety.md), [API permission evidence](docs/desi
 | Windows | `%APPDATA%\hybrid-axi\config.json` | `%LOCALAPPDATA%\hybrid-axi` |
 
 `--config` and `--profile` override environment selection.
-Profiles select credentials and named write policy.
-The `readOnly` field in `home` and `auth status` describes named write policy.
-With a file profile, passthrough writes remain open when `HYBRID_AXI_READ_ONLY` is unset, empty, `0` or `false`, even if `readOnly` is `true`.
-Complete environment profiles are always read-only.
+See [profile write policy](docs/configuration.md#profile-write-policy) for how profile selection affects writes and what `readOnly` reports.
 
 | Environment variable | Purpose | Default |
 |---|---|---|
