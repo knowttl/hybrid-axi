@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.6](https://github.com/knowttl/hybrid-axi/compare/v0.1.5...v0.1.6) (2026-12-01)
+
+
+### Features
+
+* add raw API passthrough writes ([#40](https://github.com/knowttl/hybrid-axi/issues/40)) ([f1a6c36](https://github.com/knowttl/hybrid-axi/commit/f1a6c361cb7ae1b5c0182231ac73db82c2e8e1a1))
+
 ## [0.1.5](https://github.com/knowttl/hybrid-axi/compare/v0.1.4...v0.1.5) (2026-10-31)
 
 
