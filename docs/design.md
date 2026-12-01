@@ -173,8 +173,12 @@ Additional command contracts are:
 | `hunting matches` | See [shipped hunting behavior](behavior.md#experimental-hunting). | See [hunting field selections](behavior.md#experimental-hunting). |
 | `feed latest` | See [shipped feed behavior](behavior.md#reports-feeds-and-reviewed-raw-reads). | See [feed field selections](../src/report-catalogue.ts). |
 | `api get <path>` | Relative API path plus `--labs` when appropriate; reviewed read-only GET bindings, validated query schema and normal output/transport policy. | Operation-specific fields |
+| `api post/put/patch/delete <path>` | Relative API path plus `--labs` when appropriate; free path under the reviewed prefixes, optional JSON `--body` or `--form`; sent once without write gates. | method, path, status, result |
 
-`api get` refuses binary routes, mixed-effect `/file/{type}`, refresh, consuming matches, unbound paths, full URLs and all writes; the HTTP method alone is insufficient authorization.
+`api get` refuses binary routes, mixed-effect `/file/{type}`, refresh, consuming matches, unbound paths and full URLs; the HTTP method alone is insufficient authorization.
+`api post`, `api put`, `api patch` and `api delete` send writes as freely as reads by owner decision (2026-11-30): no profile allowlist, preview, `--confirm`, approval hook or journal.
+They bypass the shared coordinator through a separate transport branch instead of loosening it, so named write commands keep every gate.
+Only an explicitly true `HYBRID_AXI_READ_ONLY` or an environment-only profile refuses them; full URLs, encoded or traversing paths and paths outside `/api/v2` and `/api/labs` are still rejected.
 Drive-prefixed paths get a Git Bash conversion hint before credential resolution; examples omit the leading slash.
 Raw reads cannot change credentials, origin, headers or budgets.
 `hash search --hashes-file` uses the deprecated `/search/hashes` operation because the requested bulk behavior has no equivalent stable bulk replacement in this snapshot; document that warning.
@@ -268,7 +272,8 @@ The archive/password discrepancy is documented in the decisions below, without b
 ## Complete operation ledger
 
 Every operation appears once below, keyed by source, method/path and the upstream operation ID.
-`read` is reviewed query behavior, including the explicitly approved quick-scan exception; `write` is guarded behavior and `blocked` has no passthrough.
+`read` is reviewed query behavior, including the explicitly approved quick-scan exception; `write` is guarded behavior for named commands and `blocked` has no named command or `api get` route.
+Any non-GET operation, whatever its classification here, can still be sent through the ungated `api` write passthrough.
 For the single mixed artifact operation, effect is resolved from an exhaustive type allowlist before credentials or transport; its default disposition is write.
 Blocked rows identify replacements or explain exclusions; they do not silently add unsupported features.
 

@@ -11,15 +11,20 @@ Read/write classifies API effects, including guarded downloads and consuming GET
 `report file` is read for normal report types and write for bin, dropped-files and memory.
 Quick scans are read exceptions that transmit the supplied sample or URL without write gates, including under read-only policy.
 `setup hooks` writes local agent configuration only and requires an explicit request.
-API writes require a file profile's allowWrites and exact operation allowlist, preview, --execute and the exact preview --confirm string.
-HYBRID_AXI_READ_ONLY=true overrides all API write policies.
+Named API writes require a file profile's allowWrites and exact operation allowlist, preview, --execute and the exact preview --confirm string.
+`api post`, `api put`, `api patch` and `api delete` send to any path under the reviewed API prefixes as freely as reads, without those gates or a journal; environment-only profiles cannot send them.
+HYBRID_AXI_READ_ONLY=true refuses every API write, including the passthrough.
 Never replay an ambiguous outcome; reconcile the audit ID, private journal and known result IDs.
 Downloads require an explicit new output path; save upstream bytes unchanged, never extract or execute.
 Gzip/ZIP delivery does not guarantee password protection.
 
 | Command | Effect | Purpose |
 |---|---|---|
+| `hybrid-axi api delete` | write | Send one DELETE to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed |
 | `hybrid-axi api get` | read | Reviewed JSON GET only: same decoders, redaction, fields and bounds as named reads; rejects binary, mixed-effect, consuming, refresh and unbound routes |
+| `hybrid-axi api patch` | write | Send one PATCH to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed |
+| `hybrid-axi api post` | write | Send one POST to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed |
+| `hybrid-axi api put` | write | Send one PUT to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed |
 | `hybrid-axi auth status` | read | Verify local SecretRef availability and file protections without HTTP |
 | `hybrid-axi config path` | read | Show selected config and platform state paths without reading files |
 | `hybrid-axi doctor` | read | Verify credentials, key level, quota and one read per system/report/search/feed/hash group; each probe uses API quota; denied operations are permission-denied |
@@ -71,6 +76,26 @@ Gzip/ZIP delivery does not guarantee password protection.
 | `hybrid-axi system total-submissions` | read | Read the submission aggregate |
 | `hybrid-axi system version` | read | Read system versions |
 
+## api delete
+
+Effect: **write**.
+
+Send one DELETE to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed
+
+| Flag | Meaning |
+|---|---|
+| `--help` | Show help; default false |
+| `--config` | Config path; default platform config |
+| `--profile` | Profile name; default profile precedence |
+| `--labs` | Select experimental Labs API; default stable |
+| `--body` | JSON request body sent as application/json; default none |
+| `--form` | JSON object sent as form fields, arrays repeat a field; default none |
+
+```sh
+hybrid-axi api delete hunting/yara-rules/<id> --labs
+hybrid-axi api delete <path>
+```
+
 ## api get
 
 Effect: **read**.
@@ -91,6 +116,66 @@ Reviewed JSON GET only: same decoders, redaction, fields and bounds as named rea
 hybrid-axi api get report/<id>/summary
 hybrid-axi api get 'report/<id>/memory-dump/extracted-strings?filename=<name>'
 hybrid-axi api get sample/<sha256>/overview --labs
+```
+
+## api patch
+
+Effect: **write**.
+
+Send one PATCH to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed
+
+| Flag | Meaning |
+|---|---|
+| `--help` | Show help; default false |
+| `--config` | Config path; default platform config |
+| `--profile` | Profile name; default profile precedence |
+| `--labs` | Select experimental Labs API; default stable |
+| `--body` | JSON request body sent as application/json; default none |
+| `--form` | JSON object sent as form fields, arrays repeat a field; default none |
+
+```sh
+hybrid-axi api patch <path> --body '<json>'
+hybrid-axi api patch <path> --labs --body '<json>'
+```
+
+## api post
+
+Effect: **write**.
+
+Send one POST to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed
+
+| Flag | Meaning |
+|---|---|
+| `--help` | Show help; default false |
+| `--config` | Config path; default platform config |
+| `--profile` | Profile name; default profile precedence |
+| `--labs` | Select experimental Labs API; default stable |
+| `--body` | JSON request body sent as application/json; default none |
+| `--form` | JSON object sent as form fields, arrays repeat a field; default none |
+
+```sh
+hybrid-axi api post search/terms --form '{"filename":"synthetic.exe"}'
+hybrid-axi api post hunting/yara-rules --labs --body '<json>'
+```
+
+## api put
+
+Effect: **write**.
+
+Send one PUT to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed
+
+| Flag | Meaning |
+|---|---|
+| `--help` | Show help; default false |
+| `--config` | Config path; default platform config |
+| `--profile` | Profile name; default profile precedence |
+| `--labs` | Select experimental Labs API; default stable |
+| `--body` | JSON request body sent as application/json; default none |
+| `--form` | JSON object sent as form fields, arrays repeat a field; default none |
+
+```sh
+hybrid-axi api put <path> --body '<json>'
+hybrid-axi api put <path> --labs --body '<json>'
 ```
 
 ## auth status

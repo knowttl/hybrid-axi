@@ -23,7 +23,7 @@ Prepare config and secret files with current-user ownership and the [private-fil
 The shipped [credential schema](../axi-credential.schema.json) describes one strict profile with an `x-secret` apiKey env/file SecretRef.
 Unlike the shared credential standard's optional login storage, this tool excludes stored refs and provides no login or key issuance.
 Profiles default to read-only; a complete environment profile always stays read-only.
-`HYBRID_AXI_READ_ONLY=1` or `true` forces read-only over file allowances; `0`, `false` or empty leaves profile policy in effect.
+`HYBRID_AXI_READ_ONLY=1` or `true` forces read-only over file allowances and refuses `api` passthrough writes; `0`, `false` or empty leaves profile policy in effect and passthrough writes open.
 Unknown nonempty boolean values fail closed.
 
 The public OpenAPI snapshots and their source URLs, versions, fetch dates and byte hashes are pinned in [inventory/specs.json](../inventory/specs.json).

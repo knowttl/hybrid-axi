@@ -247,6 +247,20 @@ test.each(["default", "forced"])("%s read-only policy denies a submission before
   });
 });
 
+test("api post sends the same submission the gated submit url command refuses for a profile without write scope", async () => {
+  configure(false);
+  await withFake([{ status: 201, body: submitted }], async (fake) => {
+    const gated = await invoke([...urlArgs, "--execute", "--confirm", "synthetic"], fake.fetch);
+    expect(gated.output).toMatchObject({ error: { code: "WRITES_DISABLED" } });
+    expect(fake.requests).toHaveLength(0);
+    const passthrough = await invoke(["api", "post", "submit/url", "--form", '{"url":"https://example.com/sample","environment_id":160}'], fake.fetch);
+    expect(passthrough.code).toBe(0);
+    expect(passthrough.output).toMatchObject({ method: "POST", path: "/api/v2/submit/url", status: 201, result: { job_id: "synthetic-job" } });
+    expect(fake.requests).toMatchObject([{ method: "POST", url: "/api/v2/submit/url", body: "url=https%3A%2F%2Fexample.com%2Fsample&environment_id=160" }]);
+    expect(existsSync(journal)).toBe(false);
+  });
+});
+
 test.each(["directory", "oversized"])("invalid upload %s fails before HTTP", async (kind) => {
   if (kind === "oversized") truncateSync(sample, 250 * 1024 * 1024 + 1);
   await withFake([], async (fake) => {

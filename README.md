@@ -67,7 +67,7 @@ To remove hooks, delete only the managed SessionStart entries and OpenCode plugi
 <!-- command-registry:start -->
 | Group | Purpose | Read/write | Reference |
 |---|---|---|---|
-| `api` | Reviewed JSON reads | read | [Details](docs/commands.md#api-get) |
+| `api` | Reviewed JSON reads and ungated passthrough writes | read/write | [Details](docs/commands.md#api-get) |
 | `auth` | Verify local credential availability | read | [Details](docs/commands.md#auth-status) |
 | `config` | Locate config and state | read | [Details](docs/commands.md#config-path) |
 | `doctor` | Probe credentials, quota and read access | read | [Details](docs/commands.md#doctor) |
@@ -90,9 +90,11 @@ The [generated command reference](docs/commands.md) lists every leaf, flag, defa
 
 ## Safety
 
-Read-only by default; API writes require a file profile with `writes.allowWrites: true` and an exact `writes.operations` allowlist.
+Named write commands are read-only by default; they require a file profile with `writes.allowWrites: true` and an exact `writes.operations` allowlist.
 Preview first, then repeat with `--execute --confirm '<exact preview confirmation>'`.
-`HYBRID_AXI_READ_ONLY=true` forces read-only; environment profiles cannot enable writes.
+`api post`, `api put`, `api patch` and `api delete <path>` send to any path under `/api/v2`, or `/api/labs` with `--labs`, as freely as reads: no write scope, preview, confirmation or journal.
+Environment-only profiles cannot send passthrough writes; select a file profile.
+`HYBRID_AXI_READ_ONLY=true` refuses every API write, including the passthrough; environment profiles cannot enable writes.
 There are no `HYBRID_AXI_ALLOW_*` environment gates.
 Quick-scan file and URL commands are read exceptions that transmit supplied data even under read-only policy.
 Sandbox submissions can make the sample and report visible to the community.
@@ -118,7 +120,7 @@ Profiles select credentials and write policy; complete environment profiles are 
 | `HYBRID_AXI_ORIGIN` | Environment-profile origin; only `https://hybrid-analysis.com` is accepted | That origin |
 | `HYBRID_AXI_CONFIG` | Config file selection | Platform config above |
 | `HYBRID_AXI_PROFILE` | Named profile selection | Environment profile, configured default, then sole profile |
-| `HYBRID_AXI_READ_ONLY` | `1`/`true` force read-only; `0`/`false`/empty retain profile policy; invalid values fail closed | Unset |
+| `HYBRID_AXI_READ_ONLY` | `1`/`true` refuse every API write, including `api` passthrough writes; `0`/`false`/empty retain profile policy; invalid values fail closed | Unset |
 | `HYBRID_AXI_WRITE_LOG` | Nonblank absolute journal path | `writes.log` in state directory |
 | `XDG_CONFIG_HOME`, `XDG_STATE_HOME` | Absolute config/state bases on Linux/macOS | `~/.config`, `~/.local/state` |
 | `APPDATA`, `LOCALAPPDATA` | Absolute config/state bases on Windows | `~/AppData/Roaming`, `~/AppData/Local` |

@@ -103,4 +103,13 @@ export const reportCatalogue: Record<string, { effect: "read" | "write" | "read/
     effect: "read",
     flags: { ...common, ...list, "--labs": "Select experimental Labs API; default stable" },
     examples: ["hybrid-axi api get report/<id>/summary", "hybrid-axi api get 'report/<id>/memory-dump/extracted-strings?filename=<name>'", "hybrid-axi api get sample/<sha256>/overview --labs"] },
+  ...Object.fromEntries((["post", "put", "patch", "delete"] as const).map((verb) => [`api ${verb}`, {
+    description: `Send one ${verb.toUpperCase()} to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed`,
+    effect: "write" as const,
+    flags: { "--help": common["--help"], "--config": common["--config"], "--profile": common["--profile"], "--labs": "Select experimental Labs API; default stable",
+      "--body": "JSON request body sent as application/json; default none", "--form": "JSON object sent as form fields, arrays repeat a field; default none" },
+    examples: verb === "post" ? ["hybrid-axi api post search/terms --form '{\"filename\":\"synthetic.exe\"}'", "hybrid-axi api post hunting/yara-rules --labs --body '<json>'"]
+      : verb === "delete" ? ["hybrid-axi api delete hunting/yara-rules/<id> --labs", "hybrid-axi api delete <path>"]
+        : [`hybrid-axi api ${verb} <path> --body '<json>'`, `hybrid-axi api ${verb} <path> --labs --body '<json>'`],
+  }])),
 };

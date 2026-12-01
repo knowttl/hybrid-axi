@@ -55,7 +55,8 @@ review:
     - path: "inventory/**"
       instructions: |
         Classify each pinned method/path exactly once with source hash and evidence.
-        The 62-operation ledger is evidence only. New or unbound operations remain blocked at runtime.
+        The 62-operation ledger is evidence only. New or unbound operations remain blocked for named commands and api get;
+        api post/put/patch/delete deliberately send any path under the reviewed prefixes.
     - path: "src/**/credential*"
       instructions: |
         Keys come only from strict env/file SecretRefs. The default env name is exactly HYBRID_AXI_API_KEY.
@@ -66,7 +67,7 @@ review:
       instructions: |
         Reject partial env profiles and unknown keys. File profiles never mix env fields.
         Env profiles cannot enable writes. The origin is exactly https://hybrid-analysis.com.
-        HYBRID_AXI_READ_ONLY overrides configured write permission.
+        HYBRID_AXI_READ_ONLY overrides configured write permission and refuses api passthrough writes.
     - path: "src/**/private*"
       instructions: |
         Require private regular files, no symlinks/reparse points, current ownership and protected Windows DACLs.
@@ -82,6 +83,7 @@ review:
         Keep one HTTPS sink with explicit operation/method/path bindings, TLS verification and redirect:error.
         Only this sink composes api-key. Validate origin, paths, identifiers and continuations before attaching keys.
         Permit only https://hybrid-analysis.com/api/v2 and /api/labs; no BFF, arbitrary HTTP or caller URLs.
+        The api passthrough branch sends free paths under those prefixes without bound-write authorization; never loosen that authorization for named operations.
         Bound bytes, requests and deadlines. Never replay ambiguous timeouts, quick scans, search starts or writes.
         Translate upstream errors without raw bodies or stack traces; denial/malformed data never means empty.
     - path: "src/**/session*"
@@ -93,6 +95,8 @@ review:
       instructions: |
         Submissions, YARA create/update/delete, consuming matches and guarded sample/memory downloads
         require immutable allowlists, preview, --execute and exact --confirm. Default/forced read-only denies sends.
+        api post/put/patch/delete passthrough writes are deliberately ungated and never use this coordinator;
+        only HYBRID_AXI_READ_ONLY=true and environment-only profiles refuse them.
         Persist redacted intent before one send; journal failure blocks it. Never replay ambiguous outcomes.
         Submission previews state: The sample and its report can become visible to the community.
         Consuming-match previews describe the exact scope and delivered-state effect without calling the endpoint.

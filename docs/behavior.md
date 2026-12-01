@@ -203,3 +203,11 @@ Query keys must match the selected operation's strict schema; duplicate and malf
 Named and raw reads share transport, decoders, redaction and output policies.
 Full URLs, encoded or traversing paths, binary routes, the mixed generic artifact route, consuming matches, refreshes, writes and unbound operations are blocked.
 Raw reads cannot supply headers, credentials, origins or larger budgets.
+
+`api post`, `api put`, `api patch` and `api delete <path>` accept the same relative path forms and send one request to any path under `/api/v2`, or `/api/labs` with `--labs`.
+Query strings pass through unchanged, including repeated keys.
+`--body <json>` sends JSON as `application/json`; `--form <json-object>` sends string, number or boolean fields as `application/x-www-form-urlencoded`, repeating a field for each array entry.
+The two body flags are mutually exclusive, and invalid JSON fails before credentials are resolved.
+No write scope, preview, `--confirm` or journal is required; output is the method, path, HTTP status and redacted decoded result, with an empty or 204 body as `null`.
+`HYBRID_AXI_READ_ONLY=true` and environment-only profiles refuse these writes with `WRITES_DISABLED` before any request.
+Passthrough writes share the transport origin, TLS, redirect, byte, request and deadline bounds, and are never retried or replayed.

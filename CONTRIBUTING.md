@@ -2,6 +2,7 @@
 
 Keep changes focused and describe the problem, resulting behavior, scope, and verification in the pull request.
 Follow [the design](docs/design.md); the operation ledger is evidence, not permission to expose arbitrary HTTP.
+The `api post`, `api put`, `api patch` and `api delete` passthrough is the one free-path surface: it stays on the reviewed origin and API prefixes, sends writes without write gates and is refused only by `HYBRID_AXI_READ_ONLY` or an environment-only profile.
 See [README](README.md) for onboarding, [behavior notes](docs/behavior.md) for shipped contracts and the [generated command reference](docs/commands.md) for every leaf.
 
 ## TypeScript conventions
@@ -17,7 +18,8 @@ Match existing style, avoid adjacent refactors and never edit generated files or
 ## Safety boundaries
 
 Only the reviewed HTTPS origin `https://hybrid-analysis.com` and API prefixes `/api/v2` and `/api/labs` are permitted at runtime.
-Never add arbitrary HTTP, alternate-origin, TLS-disable, inline-key or write-policy bypasses.
+Never add arbitrary HTTP, alternate-origin, TLS-disable, inline-key or write-policy bypasses for named commands.
+Keep the passthrough ungated and never loosen the shared write coordinator or the transport's bound-write authorization to serve it.
 Credentials resolve from environment or private-file SecretRefs; the default is `HYBRID_AXI_API_KEY`.
 Guarded operations use preview, explicit execution, exact-target confirmation and a durable redacted journal; see the design's [artifact classifications](docs/design.md#guarded-writes-and-artifact-handling) for which downloads require guards.
 Quick scans are reads by explicit policy but transmit the supplied sample or URL; help must say so.

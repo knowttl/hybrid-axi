@@ -179,6 +179,21 @@ test("unregistered operations and guarded downloads cannot bypass authorization"
   expect(fake.requests).toHaveLength(0);
 });
 
+test.each(["/bff/api-docs/v2", "/api/v3/submit/url", "/api/v2/", "/api/v2//submit", "/api/v2/../bff", "/api/v2/submit/%75rl", "/api/v2/submit?url=x", "https://example.invalid/api/v2/submit/url"])("passthrough writes stay on the reviewed API prefixes: %s", async (path) => {
+  const fake = fakeTransport([], { credential });
+  await expect(fake.transport.passthrough({ method: "POST", path })).rejects.toMatchObject({ error: { code: "OPERATION_BLOCKED", operation: "api post" } });
+  expect(fake.requests).toHaveLength(0);
+});
+
+test("passthrough writes send without guarded authorization while bound writes still require it", async () => {
+  const fake = fakeTransport([{ status: 201, body: { id: "synthetic-result" } }], { credential, bindings });
+  await expect(fake.transport.request("sample", { pathParams: { id: "synthetic-job" } })).rejects.toMatchObject({ error: { code: "WRITE_DENIED" } });
+  await expect(fake.transport.passthrough({ method: "POST", path: "/api/v2/submit/url", query: [["a", "1"]], body: { url: "https://example.com" }, bodyEncoding: "form" }))
+    .resolves.toMatchObject({ status: 201, body: { id: "synthetic-result" } });
+  expect(fake.requests).toHaveLength(1);
+  expect(fake.requests[0]).toMatchObject({ url: "https://hybrid-analysis.com/api/v2/submit/url?a=1", init: { method: "POST", body: "url=https%3A%2F%2Fexample.com", redirect: "error" } });
+});
+
 test.each(["http://hybrid-analysis.com", "https://hybrid-analysis.com:444", "https://example.invalid", "https://hybrid-analysis.com/"])("alternate origins are refused: %s", (origin) => {
   expect(() => constructTransport({ credential, origin }, { bindings, fetch: globalThis.fetch })).toThrow("reviewed HTTPS origin");
 });

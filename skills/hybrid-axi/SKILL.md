@@ -80,14 +80,16 @@ Use `home --offline` for local context without HTTP or credential-file reads.
 Optional session hooks read local profile context only; install hooks only on explicit request.
 `doctor` is an optional diagnostic, making up to seven quota-consuming reads rather than a required startup call.
 `api get` allows reviewed JSON reads only, rejecting arbitrary URLs, consuming matches, refreshes and binary routes.
+`api post`, `api put`, `api patch` and `api delete` are writes: they send any path under `/api/v2`, or `/api/labs` with `--labs`, with a JSON `--body` or `--form` object, once and without preview or confirmation.
 
-Keep `submit *`, YARA create/update/delete, `hunting matches`, `hash file` and guarded `report file` types bin/dropped-files/memory outside a read allowlist.
+Keep `api post`, `api put`, `api patch`, `api delete`, `submit *`, YARA create/update/delete, `hunting matches`, `hash file` and guarded `report file` types bin/dropped-files/memory outside a read allowlist.
 Hunting matches irreversibly marks account-wide matches delivered across all rules.
 `quick-scan file` and `quick-scan url` transmit supplied data even under read-only policy; exclude them too.
 `report file` with normal types is an API read but writes a local file.
 `setup hooks` changes local agent configuration.
-API writes require a file profile's allowWrites and exact operation allowlist, preview, --execute and exact preview --confirm.
-HYBRID_AXI_READ_ONLY=true overrides API write permission; environment profiles cannot enable writes.
+Named API writes require a file profile's allowWrites and exact operation allowlist, preview, --execute and exact preview --confirm.
+API passthrough writes need no write scope, preview, confirmation or journal, but environment-only profiles cannot send them.
+HYBRID_AXI_READ_ONLY=true refuses every API write, including the passthrough; environment profiles cannot enable writes.
 Submissions can make the sample and report visible to the community.
 Downloads are bounded to 250 MiB and require a new output path; save unchanged, never extract or execute possible live malware.
 Gzip/ZIP password protection is unverified.

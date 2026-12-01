@@ -14,6 +14,14 @@ Then repeat it with `--execute --confirm '<exact preview confirmation>'` to send
 Never replay an ambiguous outcome; inspect the journal and exact destination first.
 See [guarded writes and artifact handling](design.md#guarded-writes-and-artifact-handling) for the coordinator's policy, confirmation, journal and recovery contracts.
 
+## API passthrough writes
+
+`api post`, `api put`, `api patch` and `api delete <path>` send one request to any path under `/api/v2`, or `/api/labs` with `--labs`.
+They need no write scope, preview, `--confirm` or journal, and never pass through the shared coordinator.
+`HYBRID_AXI_READ_ONLY=1` or `true` refuses them before credentials are resolved.
+Environment-only profiles cannot send them; select a file profile.
+They are never replayed; an ambiguous outcome must be checked before sending again.
+
 ## Operation matrix
 
 | Family | Allowlisted operations | Additional requirement |
@@ -26,7 +34,7 @@ See [guarded writes and artifact handling](design.md#guarded-writes-and-artifact
 Preview also requires the operation's configured write scope.
 YARA update/delete previews read current rule state; download and consuming-match previews make no HTTP request.
 There is no environment allow-write gate.
-`HYBRID_AXI_READ_ONLY=1` or `true` forces read-only; unknown nonempty values fail closed.
+`HYBRID_AXI_READ_ONLY=1` or `true` forces read-only for named and passthrough writes; unknown nonempty values fail closed.
 A complete environment profile always remains read-only.
 
 ## Read exceptions and artifacts
