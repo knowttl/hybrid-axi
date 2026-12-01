@@ -426,24 +426,29 @@ const fileProfile = ["--config", "<dir>/config.json", "--profile", "example"];
 const writeConfig = (directory: string) => writeFileSync(join(directory, "config.json"), JSON.stringify({ version: 1, profiles: { example: {} } }), { mode: 0o600 });
 
 test.each([
-  { verb: "post", argv: ["submit/url", "--form", '{"url":"https://example.com/a?b=1&c=2","environment_id":160,"action_script":["one","two"]}'],
-    url: "/api/v2/submit/url", body: "url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1%26c%3D2&environment_id=160&action_script=one&action_script=two", type: "application/x-www-form-urlencoded" },
-  { verb: "put", argv: ["hunting/yara-rules/rule-one", "--labs", "--body", '{"active":false}'], url: "/api/labs/hunting/yara-rules/rule-one", body: '{"active":false}', type: "application/json" },
-  { verb: "patch", argv: ["/synthetic/item?mode=fast&tag=a&tag=b", "--body", '["x",1]'], url: "/api/v2/synthetic/item?mode=fast&tag=a&tag=b", body: '["x",1]', type: "application/json" },
-  { verb: "delete", argv: ["hunting/yara-rules/rule-one", "--labs"], url: "/api/labs/hunting/yara-rules/rule-one", body: "", type: undefined },
-])("api $verb sends the write to the requested path without a write scope, preview or confirmation", async ({ verb, argv, url, body, type }) => {
-  const result = await cli([...fileProfile, "api", verb, ...argv], [{ status: 201, body: { id: "synthetic-result" } }], { before: writeConfig });
+  { verb: "post", argv: ["synthetic/item", "--form", '{"url":"https://example.com/a?b=1&c=2","id":9007199254740993,"tag":["one",1e400,-0,true]}'],
+    url: "/api/v2/synthetic/item", body: "url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1%26c%3D2&id=9007199254740993&tag=one&tag=1e400&tag=-0&tag=true",
+    type: "application/x-www-form-urlencoded", status: 201 },
+  { verb: "put", argv: ["synthetic/item", "--labs", "--body", '{"id":9007199254740993, "values":[1e400,-0]}'], url: "/api/labs/synthetic/item",
+    body: '{"id":9007199254740993, "values":[1e400,-0]}', type: "application/json", status: 200 },
+  { verb: "patch", argv: ["/synthetic/item?q=%20&flag&tag=a&tag=%62", "--body", '["x",1]'], url: "/api/v2/synthetic/item?q=%20&flag&tag=a&tag=%62",
+    body: '["x",1]', type: "application/json", status: 200 },
+  { verb: "delete", argv: ["hunting/yara-rules/rule-one", "--labs"], url: "/api/labs/hunting/yara-rules/rule-one", body: "", type: undefined, status: 204 },
+])("api $verb sends the write to the requested path without a write scope, preview or confirmation", async ({ verb, argv, url, body, type, status }) => {
+  const responseBody = status === 204 ? null : { id: "synthetic-result" };
+  const result = await cli([...fileProfile, "api", verb, ...argv], [status === 204 ? { status } : { status, body: responseBody }], { before: writeConfig });
   expect(result.code).toBe(0);
-  expect(result.output).toEqual({ method: verb.toUpperCase(), path: url.split("?")[0], status: 201, result: { id: "synthetic-result" } });
+  expect(result.output).toEqual({ method: verb.toUpperCase(), path: url.split("?")[0], status, result: responseBody });
   expect(result.requests).toHaveLength(1);
   expect(result.requests[0]).toMatchObject({ method: verb.toUpperCase(), url, body, headers: { "api-key": syntheticKey } });
   expect((result.requests[0] as { headers: Record<string, unknown> }).headers["content-type"]).toBe(type);
 });
 
-test("api delete reports an empty successful response as a null result", async () => {
-  const result = await cli([...fileProfile, "api", "delete", "hunting/yara-rules/rule-one", "--labs"], [{ status: 200, text: "" }], { before: writeConfig });
+test.each<Reply>([{ status: 204 }, { status: 200, text: "" }, { status: 200, text: "null" }])("api writes report a scripted $status response at the key inspection path as null", async (reply) => {
+  const result = await cli([...fileProfile, "api", "delete", "key/current"], [reply], { before: writeConfig });
   expect(result.code).toBe(0);
-  expect(result.output).toMatchObject({ status: 200, result: null });
+  expect(result.output).toMatchObject({ status: reply.status, result: null });
+  expect(result.requests).toHaveLength(1);
 });
 
 test("api write responses are redacted like reads", async () => {
@@ -453,14 +458,18 @@ test("api write responses are redacted like reads", async () => {
 });
 
 test("a failed api write is reported once and never replayed", async () => {
-  const result = await cli([...fileProfile, "api", "post", "submit/url", "--form", '{"url":"https://example.com"}'], [{ status: 503, body: { message: "Unavailable" } }], { before: writeConfig });
+  const result = await cli([...fileProfile, "api", "post", "submit/url", "--form", '{"url":"https://example.com","environment_id":160}'], [{ status: 503, body: { message: "Unavailable" } }], { before: writeConfig });
   expect(result.code).toBe(1);
   expect(result.output).toMatchObject({ error: { code: "UPSTREAM_ERROR", status: 503, operation: "api post" } });
   expect(result.requests).toHaveLength(1);
 });
 
 test.each(["1", "true", "TRUE"])("HYBRID_AXI_READ_ONLY=%s refuses an api write before resolving credentials", async (value) => {
-  const result = await cli([...fileProfile, "api", "post", "submit/url", "--form", '{"url":"https://example.com"}'], [], { before: writeConfig, env: { HYBRID_AXI_READ_ONLY: value } });
+  const result = await cli([...fileProfile, "api", "post", "synthetic/item"], [], {
+    before: (directory) => writeFileSync(join(directory, "config.json"),
+      JSON.stringify({ version: 1, profiles: { example: { apiKey: { file: join(directory, "missing-key") } } } }), { mode: 0o600 }),
+    env: { HYBRID_AXI_READ_ONLY: value },
+  });
   expect(result.code).toBe(1);
   expect(result.output).toMatchObject({ error: { code: "WRITES_DISABLED", operation: "api post" } });
   expect(result.requests).toHaveLength(0);
@@ -469,6 +478,7 @@ test.each(["1", "true", "TRUE"])("HYBRID_AXI_READ_ONLY=%s refuses an api write b
 test.each(["", "0", "false"])("HYBRID_AXI_READ_ONLY=%j leaves api writes open", async (value) => {
   const result = await cli([...fileProfile, "api", "delete", "hunting/yara-rules/rule-one", "--labs"], [{ status: 204 }], { before: writeConfig, env: { HYBRID_AXI_READ_ONLY: value } });
   expect(result.code).toBe(0);
+  expect(result.output).toMatchObject({ status: 204, result: null });
   expect(result.requests).toMatchObject([{ method: "DELETE", url: "/api/labs/hunting/yara-rules/rule-one" }]);
 });
 

@@ -31,10 +31,8 @@ export type PreparedRequest = Readonly<{ operation: string; method: string; url:
 export type PassthroughWrite = Readonly<{
   method: "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
-  query?: readonly (readonly [string, string])[];
-  body?: unknown;
-  bodyEncoding?: "form";
-}>;
+  query?: string;
+} & ({ body?: string; bodyEncoding?: never } | { body: object; bodyEncoding: "form" })>;
 export class TransportError extends Error {
   constructor(readonly error: {
     code: string; message: string; operation: string; status?: number; keyLevel?: string;
@@ -175,13 +173,15 @@ export function constructTransport(options: { credential: Credential; origin?: s
     }
     const url = new URL(write.path, HYBRID_ORIGIN);
     if (url.origin !== HYBRID_ORIGIN || url.pathname !== write.path) fail("OPERATION_BLOCKED", "Invalid passthrough destination", operation);
-    for (const [name, value] of write.query ?? []) url.searchParams.append(name, value);
-    const binding: OperationBinding = { method: write.method, path: write.path, effect: "write", decoder: z.unknown(),
-      ...(write.bodyEncoding ? { bodyEncoding: write.bodyEncoding } : {}) };
-    return send(operation, binding, url.href, write.body === undefined ? undefined : encodeBody(write.body, write.bodyEncoding), {}, true);
+    if (write.query !== undefined) {
+      url.search = `?${write.query}`;
+      if (url.href !== `${HYBRID_ORIGIN}${write.path}?${write.query}`) fail("VALIDATION_ERROR", "Percent-encode invalid API query characters", operation);
+    }
+    const body = write.bodyEncoding === "form" ? encodeBody(write.body, "form") : write.body;
+    return send(operation, { method: write.method, effect: "write", decoder: z.unknown(), bodyEncoding: write.bodyEncoding }, url.href, body, {}, true);
   }
 
-  async function send(operation: string, reviewed: OperationBinding, url: string, body: string | undefined, input: RequestOptions, allowEmpty: boolean) {
+  async function send(operation: string, reviewed: Omit<OperationBinding, "path">, url: string, body: string | undefined, input: RequestOptions, allowEmpty: boolean) {
     // Identity remains canonical JSON for the write coordinator. Only the sink
     // loads and verifies the content-addressed upload before encoding the wire body.
     const wireBody = reviewed.bodyEncoding === "multipart" && body !== undefined ? multipartBody(JSON.parse(body) as Record<string, unknown>) : body;
@@ -315,7 +315,7 @@ export function constructTransport(options: { credential: Credential; origin?: s
           diagnostics.validationFailed(decoded.error.issues);
           fail("MALFORMED_RESPONSE", "Upstream response does not match the documented contract", operation, diagnostics.forError({ code: "MALFORMED_RESPONSE" }));
         }
-        if (reviewed.path === "/api/v2/key/current") {
+        if (operation === "key.current") {
           const level = (decoded.data as { auth_level_name?: unknown }).auth_level_name;
           keyLevel = typeof level === "string" && ["restricted", "default", "elevated", "super"].includes(level) ? level : undefined;
         }

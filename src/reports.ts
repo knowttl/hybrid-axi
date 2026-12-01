@@ -108,17 +108,22 @@ export function parseReport(argv: string[]) {
 function passthroughWrite(command: string, path: string, queryText: string | undefined, flags: Record<string, string>, usage: (message: string) => never): PassthroughWrite {
   if (flags["--body"] !== undefined && flags["--form"] !== undefined) usage("Choose --body or --form");
   const method = command.slice(4).toUpperCase() as PassthroughWrite["method"];
-  const query = [...new URLSearchParams(queryText)];
-  const text = flags["--body"] ?? flags["--form"];
-  if (text === undefined) return { method, path, query };
+  const target = { method, path, query: queryText };
+  const form = flags["--form"];
+  const text = flags["--body"] ?? form;
+  if (text === undefined) return target;
   let body: unknown;
-  try { body = JSON.parse(text); } catch { usage(`${flags["--body"] !== undefined ? "--body" : "--form"} must be valid JSON`); }
-  const field = (value: unknown) => ["string", "number", "boolean"].includes(typeof value);
-  if (flags["--form"] !== undefined && (!body || typeof body !== "object" || Array.isArray(body)
-    || Object.values(body).some((value) => Array.isArray(value) ? !value.every(field) : !field(value)))) {
-    usage("--form must be a JSON object of string, number or boolean fields, or arrays of them");
+  try {
+    body = JSON.parse(text, form === undefined ? undefined : (_key, value: unknown, context?: { source: string }) =>
+      typeof value === "number" ? context!.source : value);
+  } catch { usage(`${form === undefined ? "--body" : "--form"} must be valid JSON`); }
+  if (form === undefined) return { ...target, body: text };
+  const field = (value: unknown) => typeof value === "string" || typeof value === "boolean";
+  if (body && typeof body === "object" && !Array.isArray(body)
+    && Object.values(body).every((value) => Array.isArray(value) ? value.every(field) : field(value))) {
+    return { ...target, body, bodyEncoding: "form" };
   }
-  return { method, path, query, body, ...(flags["--form"] !== undefined ? { bodyEncoding: "form" as const } : {}) };
+  return usage("--form must be a JSON object of string, number or boolean fields, or arrays of them");
 }
 
 export async function reportCommand(parsed: NonNullable<ReturnType<typeof parseReport>>, transport: Transport): Promise<Record<string, unknown>> {
