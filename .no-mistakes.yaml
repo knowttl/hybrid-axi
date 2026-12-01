@@ -33,6 +33,7 @@ test:
     Use affected tests plus the fixed baseline; shared infrastructure changes require the full suite.
     Review all evidence for private data before publishing it in this PUBLIC repository.
 review:
+  max_fix_rounds: 2
   path_instructions:
     - path: "**"
       instructions: |
