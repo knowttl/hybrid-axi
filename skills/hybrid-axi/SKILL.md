@@ -90,6 +90,8 @@ Hunting matches irreversibly marks account-wide matches delivered across all rul
 Named API writes require a file profile's allowWrites and exact operation allowlist, preview, --execute and exact preview --confirm.
 API passthrough writes need no write scope, preview, confirmation or journal, but environment-only profiles cannot send them.
 HYBRID_AXI_READ_ONLY=true refuses every API write, including the passthrough; environment profiles cannot enable writes.
+The readOnly field in home and auth status describes named writes.
+With a file profile, passthrough writes remain open when HYBRID_AXI_READ_ONLY is unset, empty, 0 or false, even if readOnly is true.
 Submissions can make the sample and report visible to the community.
 Downloads are bounded to 250 MiB and require a new output path; save unchanged, never extract or execute possible live malware.
 Gzip/ZIP password protection is unverified.
@@ -120,4 +122,6 @@ The [command reference](https://github.com/knowttl/hybrid-axi/blob/main/docs/com
 
 Exit 0 is success (including a single pending-state read); exit 1 is runtime failure, a partial batch or an incomplete wait.
 Only explicitly retryable non-consuming reads retry explicit 429/502/503/504 responses, at most twice within transport budgets.
-Never replay an ambiguous search start, quick scan, consuming read or write; reconcile audit ID, private journal and known result IDs.
+Never replay an ambiguous search start, quick scan, consuming read or write.
+For named writes, reconcile the audit ID and private journal and check known result IDs or the destination.
+For passthrough writes, check the target or known result IDs before sending again.

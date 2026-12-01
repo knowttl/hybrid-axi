@@ -14,7 +14,11 @@ Quick scans are read exceptions that transmit the supplied sample or URL without
 Named API writes require a file profile's allowWrites and exact operation allowlist, preview, --execute and the exact preview --confirm string.
 `api post`, `api put`, `api patch` and `api delete` send to any path under the reviewed API prefixes as freely as reads, without those gates or a journal; environment-only profiles cannot send them.
 HYBRID_AXI_READ_ONLY=true refuses every API write, including the passthrough.
-Never replay an ambiguous outcome; reconcile the audit ID, private journal and known result IDs.
+The readOnly field in home and auth status describes named writes.
+With a file profile, passthrough writes remain open when HYBRID_AXI_READ_ONLY is unset, empty, 0 or false, even if readOnly is true.
+Never replay an ambiguous outcome.
+For named writes, reconcile the audit ID and private journal and check known result IDs or the destination.
+For passthrough writes, check the target or known result IDs before sending again.
 Downloads require an explicit new output path; save upstream bytes unchanged, never extract or execute.
 Gzip/ZIP delivery does not guarantee password protection.
 

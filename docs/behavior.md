@@ -13,6 +13,8 @@ An empty feed explicitly reports zero; authentication, permission, quota and ser
 If account reads succeed but the feed fails, home retains account context with `status: partial` and an unavailable feed carrying the structured error.
 `home --offline` and session hooks read local profile status without HTTP or resolving credential files.
 Unconfigured home explains setup without making API calls.
+The `readOnly` field in `home` and `auth status` describes named write policy.
+With a file profile, passthrough writes remain open when `HYBRID_AXI_READ_ONLY` is unset, empty, `0` or `false`, even if `readOnly` is `true`.
 The `bin` identity is the absolute executable path with only the home directory boundary collapsed to `~`.
 
 ## Doctor and quota
@@ -44,7 +46,8 @@ Arrays show their count and only the first element's shape, so later elements ca
 Download denials distinguish an inspected restricted key from an unknown key level and explain the account-vetting requirement.
 See the design's [key-level inspection and error contracts](design.md#transport-and-bounded-work) for download 403 handling.
 
-The closed transport uses only reviewed HTTPS bindings, refuses redirects and shares a 20-second deadline, 20-request ceiling and 20-MiB decoded JSON ceiling per invocation.
+Named requests use reviewed HTTPS bindings, while passthrough writes use relative paths under the reviewed API prefixes.
+Both paths refuse redirects and share a 20-second deadline, 20-request ceiling and 20-MiB decoded JSON ceiling per invocation.
 Binary responses have a separate 250-MiB ceiling.
 An explicitly retryable, non-consuming read can retry an explicit 429 or 502/503/504 response at most twice within those budgets.
 Ambiguous timeouts and network failures are never replayed.
@@ -205,9 +208,11 @@ Full URLs, encoded or traversing paths, binary routes, the mixed generic artifac
 Raw reads cannot supply headers, credentials, origins or larger budgets.
 
 `api post`, `api put`, `api patch` and `api delete <path>` accept the same relative path forms and send one request to any path under `/api/v2`, or `/api/labs` with `--labs`.
-Query strings pass through unchanged, including repeated keys.
+Existing query escapes, bare keys and repeated keys retain their spelling and order.
+Literal apostrophes are sent as `%27` and question marks inside the query are accepted.
 `--body <json>` sends JSON as `application/json`; `--form <json-object>` sends string, number or boolean fields as `application/x-www-form-urlencoded`, repeating a field for each array entry.
 The two body flags are mutually exclusive, and invalid JSON fails before credentials are resolved.
+Form numbers must be finite and form integers must be within JavaScript's safe integer range.
 No write scope, preview, `--confirm` or journal is required; output is the method, path, HTTP status and redacted decoded result, with an empty or 204 body as `null`.
 `HYBRID_AXI_READ_ONLY=true` and environment-only profiles refuse these writes with `WRITES_DISABLED` before any request.
 Passthrough writes share the transport origin, TLS, redirect, byte, request and deadline bounds, and are never retried or replayed.

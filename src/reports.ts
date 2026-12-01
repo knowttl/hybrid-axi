@@ -17,6 +17,7 @@ export function parseReport(argv: string[]) {
   const command = [argv.slice(0, 3).join(" "), argv.slice(0, 2).join(" ")].find((name) => Object.hasOwn(reportCatalogue, name));
   if (!command) return undefined;
   const entry = reportCatalogue[command]!;
+  const rawWrite = command.startsWith("api ") && command !== "api get";
   const usage = (message: string): never => { throw new AxiError(message, "VALIDATION_ERROR", [
     `Valid flags for ${command}: ${Object.keys(entry.flags).join(", ")}`, ...entry.examples,
   ]); };
@@ -30,7 +31,8 @@ export function parseReport(argv: string[]) {
     if (["--help", "--full", "--labs", "--execute", "--dry-run"].includes(word)) flags[word] = "true";
     else {
       const value = argv[++index];
-      if (!value?.trim() || value.startsWith("-")) usage(`Flag requires a value: ${flagName}`);
+      const jsonValue = rawWrite && (word === "--body" || word === "--form");
+      if (!value?.trim() || (!jsonValue && value.startsWith("-"))) usage(`Flag requires a value: ${flagName}`);
       flags[word] = value!;
     }
   }
@@ -65,13 +67,15 @@ export function parseReport(argv: string[]) {
     if (/^[A-Za-z]:\//.test(path)) throw new AxiError("API path was converted to a Windows drive path", "VALIDATION_ERROR", [
       "Git Bash rewrote the leading slash. Pass the path without it (report/<id>/summary) or set MSYS_NO_PATHCONV=1",
     ]);
-    const [rawPathname, queryText] = path.split("?");
+    const queryStart = path.indexOf("?");
+    const rawPathname = queryStart === -1 ? path : path.slice(0, queryStart);
+    const queryText = queryStart === -1 ? undefined : path.slice(queryStart + 1);
     const pathname = rawPathname && !rawPathname.startsWith("/") ? `/${rawPathname}` : rawPathname;
     try { decodeURIComponent(queryText ?? ""); } catch { usage("Invalid API query encoding"); }
-    if (!pathname?.startsWith("/") || /[\\%#\x00-\x20\x7f]/u.test(pathname) || pathname.includes("//") || path.split("?").length > 2
+    if (!pathname?.startsWith("/") || /[\\%#\x00-\x20\x7f]/u.test(pathname) || pathname.includes("//") || (!rawWrite && queryText?.includes("?"))
       || pathname.split("/").some((part) => part === "." || part === "..")) usage("Use a relative reviewed API path without encoding or traversal");
     const absolute = `/api/${flags["--labs"] ? "labs" : "v2"}${pathname}`;
-    if (command !== "api get") return { command, flags, positional, operation, request, output, guarded, passthrough: passthroughWrite(command, absolute, queryText, flags, usage) };
+    if (rawWrite) return { command, flags, positional, operation, request, output, guarded, passthrough: passthroughWrite(command, absolute, queryText, flags, usage) };
     const allowed = new Set([...Object.keys(reportReads), ...Object.keys(rawSearch), "key.current", "key.submission-quota"]);
     let found = false;
     for (const [name, binding] of Object.entries(transportBindings)) {
@@ -115,7 +119,7 @@ function passthroughWrite(command: string, path: string, queryText: string | und
   let body: unknown;
   try {
     body = JSON.parse(text, form === undefined ? undefined : (_key, value: unknown, context?: { source: string }) =>
-      typeof value === "number" ? context!.source : value);
+      typeof value === "number" && Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value)) ? context!.source : value);
   } catch { usage(`${form === undefined ? "--body" : "--form"} must be valid JSON`); }
   if (form === undefined) return { ...target, body: text };
   const field = (value: unknown) => typeof value === "string" || typeof value === "boolean";
@@ -123,7 +127,7 @@ function passthroughWrite(command: string, path: string, queryText: string | und
     && Object.values(body).every((value) => Array.isArray(value) ? value.every(field) : field(value))) {
     return { ...target, body, bodyEncoding: "form" };
   }
-  return usage("--form must be a JSON object of string, number or boolean fields, or arrays of them");
+  return usage("--form must be a JSON object of strings, finite numbers with safe integers, booleans or arrays of those values");
 }
 
 export async function reportCommand(parsed: NonNullable<ReturnType<typeof parseReport>>, transport: Transport): Promise<Record<string, unknown>> {

@@ -5,7 +5,7 @@ import { ResponseDiagnostics } from "./response-diagnostics.js";
 export const HYBRID_ORIGIN = "https://hybrid-analysis.com";
 export type Credential = Readonly<{ apiKey: string; redact: (value: unknown) => unknown }>;
 export type OperationBinding = Readonly<{
-  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  method: "GET" | "POST" | "DELETE";
   path: string;
   effect: "read" | "write";
   decoder: z.ZodType;
@@ -174,14 +174,15 @@ export function constructTransport(options: { credential: Credential; origin?: s
     const url = new URL(write.path, HYBRID_ORIGIN);
     if (url.origin !== HYBRID_ORIGIN || url.pathname !== write.path) fail("OPERATION_BLOCKED", "Invalid passthrough destination", operation);
     if (write.query !== undefined) {
-      url.search = `?${write.query}`;
-      if (url.href !== `${HYBRID_ORIGIN}${write.path}?${write.query}`) fail("VALIDATION_ERROR", "Percent-encode invalid API query characters", operation);
+      const query = write.query.replaceAll("'", "%27");
+      url.search = `?${query}`;
+      if (url.href !== `${HYBRID_ORIGIN}${write.path}?${query}`) fail("VALIDATION_ERROR", "Percent-encode invalid API query characters", operation);
     }
     const body = write.bodyEncoding === "form" ? encodeBody(write.body, "form") : write.body;
     return send(operation, { method: write.method, effect: "write", decoder: z.unknown(), bodyEncoding: write.bodyEncoding }, url.href, body, {}, true);
   }
 
-  async function send(operation: string, reviewed: Omit<OperationBinding, "path">, url: string, body: string | undefined, input: RequestOptions, allowEmpty: boolean) {
+  async function send(operation: string, reviewed: Omit<OperationBinding, "path" | "method"> & { method: OperationBinding["method"] | PassthroughWrite["method"] }, url: string, body: string | undefined, input: RequestOptions, allowEmpty: boolean) {
     // Identity remains canonical JSON for the write coordinator. Only the sink
     // loads and verifies the content-addressed upload before encoding the wire body.
     const wireBody = reviewed.bodyEncoding === "multipart" && body !== undefined ? multipartBody(JSON.parse(body) as Record<string, unknown>) : body;

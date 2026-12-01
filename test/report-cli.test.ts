@@ -426,13 +426,14 @@ const fileProfile = ["--config", "<dir>/config.json", "--profile", "example"];
 const writeConfig = (directory: string) => writeFileSync(join(directory, "config.json"), JSON.stringify({ version: 1, profiles: { example: {} } }), { mode: 0o600 });
 
 test.each([
-  { verb: "post", argv: ["synthetic/item", "--form", '{"url":"https://example.com/a?b=1&c=2","id":9007199254740993,"tag":["one",1e400,-0,true]}'],
-    url: "/api/v2/synthetic/item", body: "url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1%26c%3D2&id=9007199254740993&tag=one&tag=1e400&tag=-0&tag=true",
+  { verb: "post", argv: ["synthetic/item", "--form", '{"url":"https://example.com/a?b=1&c=2","id":9007199254740991,"tag":["one",1.2e-3,-0,true]}'],
+    url: "/api/v2/synthetic/item", body: "url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1%26c%3D2&id=9007199254740991&tag=one&tag=1.2e-3&tag=-0&tag=true",
     type: "application/x-www-form-urlencoded", status: 201 },
   { verb: "put", argv: ["synthetic/item", "--labs", "--body", '{"id":9007199254740993, "values":[1e400,-0]}'], url: "/api/labs/synthetic/item",
     body: '{"id":9007199254740993, "values":[1e400,-0]}', type: "application/json", status: 200 },
-  { verb: "patch", argv: ["/synthetic/item?q=%20&flag&tag=a&tag=%62", "--body", '["x",1]'], url: "/api/v2/synthetic/item?q=%20&flag&tag=a&tag=%62",
-    body: '["x",1]', type: "application/json", status: 200 },
+  { verb: "patch", argv: ["/synthetic/item?q=%20&flag&tag=a&tag=%62&name=O'Reilly&next=a?b", "--body", "-1"],
+    url: "/api/v2/synthetic/item?q=%20&flag&tag=a&tag=%62&name=O%27Reilly&next=a?b",
+    body: "-1", type: "application/json", status: 200 },
   { verb: "delete", argv: ["hunting/yara-rules/rule-one", "--labs"], url: "/api/labs/hunting/yara-rules/rule-one", body: "", type: undefined, status: 204 },
 ])("api $verb sends the write to the requested path without a write scope, preview or confirmation", async ({ verb, argv, url, body, type, status }) => {
   const responseBody = status === 204 ? null : { id: "synthetic-result" };
@@ -496,6 +497,8 @@ test.each([
   ["api", "post", "submit/url", "--body", "{", ], ["api", "post", "submit/url", "--form", "[1]"], ["api", "post", "submit/url", "--form", '{"a":{"b":1}}'],
   ["api", "post", "submit/url", "--body", "{}", "--form", "{}"], ["api", "post", "submit/url", "--execute"], ["api", "post", "submit/url", "--confirm", "x"],
   ["api", "post", "submit/url", "--header", "x"], ["api", "post", "submit/url", "--fields", "id"],
+  ...['{"id":9007199254740993}', '{"id":1e400}', '{"ids":[-9007199254740993]}', '{"ids":[-1e400]}']
+    .map((form) => ["api", "post", "synthetic/item", "--form", form]),
 ])("invalid api write input fails before credential resolution: %j", async (...argv) => {
   const result = await cli(argv, [], { noCredentials: true });
   expect(result.code).toBe(2);

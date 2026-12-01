@@ -12,7 +12,8 @@ Provide a read-first, agent-friendly CLI for the stable Hybrid Analysis API and 
 Publish [knowttl/hybrid-axi](https://github.com/knowttl/hybrid-axi) and npm package `@knowttl/hybrid-axi`.
 Follow [vectra-axi](https://github.com/knowttl/vectra-axi/tree/98104c2f64771b4d4e9b9bd3617e97322c0a1e15) for language, layout, packaging, test setup and AXI behavior, with the ordered design-slice format from [tenable-axi](https://github.com/knowttl/tenable-axi/tree/68a175f780e21bc61a603839195b79f9f181c31d).
 Only `https://hybrid-analysis.com/api/v2` and `https://hybrid-analysis.com/api/labs` are runtime API bases.
-Credential issuance, abuse-report creation and unreviewed endpoints are unavailable.
+Named commands use reviewed endpoint bindings.
+Raw writes accept relative paths under the reviewed API prefixes.
 No design research calls an API operation or uses a credential.
 
 ## Accepted decisions
@@ -21,7 +22,7 @@ No design research calls an API operation or uses a credential.
 |---|---|
 | Runtime | Node.js 22.12+, strict TypeScript, ESM, pnpm/Corepack, `axi-sdk-js`, `@toon-format/toon`, zod and Vitest, matching vectra-axi. |
 | Client | Hand-written fetch session and closed transport; generated compile-time types from pinned specs, no generated runtime client. |
-| Default policy | Reads only; sandbox submissions, YARA create/update/delete and selected sample/memory downloads use write guards. Quick-scan file/URL transmission remains an ungated read exception. |
+| Default policy | Named writes are guarded and disabled by default. File profiles can send passthrough writes by default. Quick-scan file/URL transmission remains an ungated read exception. |
 | Quick scan | Read-class by explicit decision, without a write gate; help states that the sample or URL is sent to Hybrid Analysis. |
 | Sensitive artifacts | Allow guarded downloads, save bytes as provided, never extract, execute, encrypt or repackage; gzip/ZIP delivery does not promise password protection. |
 | Hunting matches | The recent-matches GET consumes delivery state and is a guarded write, including preview, execute and exact confirmation. |
@@ -43,7 +44,7 @@ Only public documentation and its assets were fetched; no API operation was invo
 Pin bytes rather than relying on version strings to identify a snapshot.
 See [development commands](../CONTRIBUTING.md#development) for offline specification and generated-artifact checks.
 Spec refresh is explicit: review routes, parameters, effects, auth levels, pagination, schemas and errors before changing hashes.
-New operations stay blocked until reviewed and explicitly bound in the executable catalogue.
+New named operations stay blocked until reviewed and explicitly bound in the executable catalogue.
 
 ## Architecture and module depth
 
@@ -66,8 +67,10 @@ Strict request/config validation and tolerant response decoding are separate res
 ### Transport and bounded work
 
 Only the transport composes the `api-key` header.
-Require the exact HTTPS origin, enabled TLS verification, `redirect: error`, reviewed path templates and escaped identifiers.
-Reject caller URLs, traversal, foreign continuations, alternate ports and unregistered routes before sending credentials.
+Require the exact HTTPS origin, enabled TLS verification and `redirect: error`.
+Bound operations use reviewed path templates and escaped identifiers.
+Passthrough writes use relative paths under the reviewed API prefixes.
+Reject caller URLs, traversal, foreign continuations and alternate ports before sending credentials.
 The docs BFF is evidence only and is never a runtime API base.
 Reject credentials with control characters or header delimiters.
 Use a 20-second invocation deadline, 20-request ceiling and 20-MiB decoded JSON ceiling, including pages and retries.
@@ -156,8 +159,8 @@ Additional command contracts are:
 
 | Command | Selectors and behavior | Compact fields |
 |---|---|---|
-| `home` / no args | Absolute executable identity, profile and policy; configured startup reads key level, quota and five recent public detonation reports without retries. `home --offline` retains local status without HTTP or credential-file reads. | profile, origin, readOnly, setup state, live/partial status, bounded public feed and recovery |
-| `auth status` | Local SecretRef availability and protection checks; no key value or HTTP. | profile, source kind, available |
+| `home` / no args | Absolute executable identity, profile and named write policy. Configured startup reads key level, quota and five recent public detonation reports without retries. `home --offline` retains local status without HTTP or credential-file reads. | profile, origin, readOnly, setup state, live/partial status, bounded public feed and recovery |
+| `auth status` | Local SecretRef availability, protection checks and named write policy without printing the key or making HTTP requests. | profile, source kind, available, origin, readOnly |
 | `doctor` | Key/quota plus one read per system/report/search/feed/hash group, at most seven requests without retries or samples; each probe uses API quota. | keyLevel, quota, rateLimits, per-operation probes with permission-denied rows |
 | `quota` | Same two key operations, body usage plus observed limit headers. | keyLevel, quota, rateLimits |
 | `hash show <sha256>` | Stable overview; `--labs` selects experimental sample overview; report ids locally limited by `--limit` (default 100). | sha256, verdict, threat_score, reports/report_ids |
@@ -178,7 +181,11 @@ Additional command contracts are:
 `api get` refuses binary routes, mixed-effect `/file/{type}`, refresh, consuming matches, unbound paths and full URLs; the HTTP method alone is insufficient authorization.
 `api post`, `api put`, `api patch` and `api delete` send writes as freely as reads by owner decision (2026-11-30): no profile allowlist, preview, `--confirm`, approval hook or journal.
 They bypass the shared coordinator through a separate transport branch instead of loosening it, so named write commands keep every gate.
-Only an explicitly true `HYBRID_AXI_READ_ONLY` or an environment-only profile refuses them; full URLs, encoded or traversing paths and paths outside `/api/v2` and `/api/labs` are still rejected.
+The `readOnly` field in `home` and `auth status` describes named writes.
+File profiles can send passthrough writes with `HYBRID_AXI_READ_ONLY` unset, empty, `0` or `false`, even if `readOnly` is `true`.
+`HYBRID_AXI_READ_ONLY=1` or `true` and environment-only profiles refuse passthrough writes.
+Invalid read-only settings fail closed.
+Full URLs, encoded or traversing paths and paths outside `/api/v2` and `/api/labs` are rejected.
 Drive-prefixed paths get a Git Bash conversion hint before credential resolution; examples omit the leading slash.
 Raw reads cannot change credentials, origin, headers or budgets.
 `hash search --hashes-file` uses the deprecated `/search/hashes` operation because the requested bulk behavior has no equivalent stable bulk replacement in this snapshot; document that warning.
