@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import { z } from "zod";
 import { multipartBody } from "./uploads.js";
 import { ResponseDiagnostics } from "./response-diagnostics.js";
 
@@ -28,6 +28,11 @@ export type Transport = {
   request(operation: string, options?: RequestOptions): Promise<{ status: number; body: unknown; rateLimits: Record<string, unknown> }>;
 };
 export type PreparedRequest = Readonly<{ operation: string; method: string; url: string; body?: string; effect: "read" | "write" }>;
+export type PassthroughWrite = Readonly<{
+  method: "POST" | "PUT" | "PATCH" | "DELETE";
+  path: string;
+  query?: string;
+} & ({ body?: string; bodyEncoding?: never } | { body: object; bodyEncoding: "form" })>;
 export class TransportError extends Error {
   constructor(readonly error: {
     code: string; message: string; operation: string; status?: number; keyLevel?: string;
@@ -49,7 +54,7 @@ export function constructTransport(options: { credential: Credential; origin?: s
   fetch: typeof globalThis.fetch;
   now?: () => number;
   consumeWriteAuthorization?: (authorization: unknown, request: { operation: string; method: string; url: string; body?: string }) => boolean;
-}): Transport & { prepare(operation: string, options?: RequestOptions): PreparedRequest } {
+}): Transport & { prepare(operation: string, options?: RequestOptions): PreparedRequest; passthrough(write: PassthroughWrite): ReturnType<Transport["request"]> } {
   const fail = (code: string, message: string, operation = "transport", details = {}, help: readonly string[] = []): never => {
     throw new TransportError({ code, message, operation, ...details }, help);
   };
@@ -124,6 +129,15 @@ export function constructTransport(options: { credential: Credential; origin?: s
     return result;
   }
 
+  function encodeBody(value: unknown, encoding: OperationBinding["bodyEncoding"]): string {
+    if (encoding !== "form") return JSON.stringify(value);
+    const form = new URLSearchParams();
+    for (const [name, field] of Object.entries(value as Record<string, unknown>)) {
+      if (field !== undefined) for (const entry of Array.isArray(field) ? field : [field]) form.append(name, String(entry));
+    }
+    return form.toString();
+  }
+
   function prepare(operation: string, input: RequestOptions = {}): PreparedRequest {
     const binding = Object.hasOwn(bindings, operation) ? bindings[operation] : undefined;
     if (!binding) fail("OPERATION_BLOCKED", "Operation is not bound in the executable catalogue");
@@ -133,13 +147,7 @@ export function constructTransport(options: { credential: Credential; origin?: s
     if (reviewed.body) {
       const decoded = reviewed.body.safeParse(input.body);
       if (!decoded.success) fail("VALIDATION_ERROR", "Invalid operation request body", operation);
-      if (reviewed.bodyEncoding === "form") {
-        const form = new URLSearchParams();
-        for (const [name, value] of Object.entries(decoded.data as Record<string, unknown>)) {
-          if (value !== undefined) for (const entry of Array.isArray(value) ? value : [value]) form.append(name, String(entry));
-        }
-        body = form.toString();
-      } else body = JSON.stringify(decoded.data);
+      body = encodeBody(decoded.data, reviewed.bodyEncoding);
     } else if (input.body !== undefined) {
       fail("VALIDATION_ERROR", "This operation does not accept a request body", operation);
     }
@@ -147,167 +155,187 @@ export function constructTransport(options: { credential: Credential; origin?: s
       ...(body !== undefined ? { body } : {}) });
   }
 
-  return {
-    prepare,
-    async request(operation, input = {}) {
-      const { url, body, effect: _effect, ...identity } = prepare(operation, input);
-      const reviewed = bindings[operation]!;
-      if (reviewed.effect === "write" && !dependencies.consumeWriteAuthorization?.(input.authorization,
-        { ...identity, url, ...(body !== undefined ? { body } : {}) })) {
-        fail("WRITE_DENIED", "This operation requires guarded write authorization", operation);
-      }
-      // Identity remains canonical JSON for the write coordinator. Only the sink
-      // loads and verifies the content-addressed upload before encoding the wire body.
-      const wireBody = reviewed.bodyEncoding === "multipart" && body !== undefined ? multipartBody(JSON.parse(body) as Record<string, unknown>) : body;
-      for (let attempt = 0; ; attempt++) {
-        const remaining = deadline - now();
-        if (remaining <= 0) fail("DEADLINE_EXCEEDED", "Invocation deadline exceeded; no request sent", operation);
-        if (requests >= 20) fail("LIMIT_EXCEEDED", "Invocation request limit exceeded", operation);
-        if (input.signal?.aborted) fail("REQUEST_CANCELLED", "Request cancelled; no request sent", operation);
-        requests++;
-        const controller = new AbortController();
-        const cancel = () => controller.abort();
-        input.signal?.addEventListener("abort", cancel, { once: true });
-        const timer = setTimeout(cancel, remaining);
-        let rateLimits: Record<string, unknown> | undefined;
-        try {
-          const response = await dependencies.fetch(url, {
-            method: reviewed.method, headers: { "api-key": apiKey, "user-agent": "hybrid-axi", accept: reviewed.download ? "*/*" : "application/json",
-              ...(reviewed.download ? { "accept-encoding": "identity" } : {}),
-              ...(body !== undefined && reviewed.bodyEncoding !== "multipart" ? { "content-type": reviewed.bodyEncoding === "form" ? "application/x-www-form-urlencoded" : "application/json" } : {}) },
-            ...(wireBody !== undefined ? { body: wireBody } : {}), redirect: "error", signal: controller.signal,
-          });
-          rateLimits = {};
-          for (const name of ["Api-Limits", "Submission-Limits", "Quick-Scan-Limits", "Sample-Download-Limits"]) {
-            const value = [...response.headers].find(([field]) => field.toLowerCase() === name.toLowerCase()
-              || name === "Submission-Limits" && field.toLowerCase() === 'submission-limits"')?.[1] ?? null;
-            if (value !== null) {
-              try { rateLimits[name] = { value: redact(JSON.parse(value)) }; }
-              catch { rateLimits[name] = { malformed: true }; }
-            }
+  async function request(operation: string, input: RequestOptions = {}) {
+    const { url, body, effect: _effect, ...identity } = prepare(operation, input);
+    const reviewed = bindings[operation]!;
+    if (reviewed.effect === "write" && !dependencies.consumeWriteAuthorization?.(input.authorization,
+      { ...identity, url, ...(body !== undefined ? { body } : {}) })) {
+      fail("WRITE_DENIED", "This operation requires guarded write authorization", operation);
+    }
+    return send(operation, reviewed, url, body, input, false);
+  }
+
+  async function passthrough(write: PassthroughWrite) {
+    const operation = `api ${write.method.toLowerCase()}`;
+    if (!/^\/api\/(v2|labs)\/[^/]/.test(write.path) || /[\\?#%\x00-\x20\x7f]/u.test(write.path) || write.path.includes("//")
+      || write.path.split("/").some((part) => part === "." || part === "..")) {
+      fail("OPERATION_BLOCKED", "Passthrough path is outside the reviewed API", operation);
+    }
+    const url = new URL(write.path, HYBRID_ORIGIN);
+    if (url.origin !== HYBRID_ORIGIN || url.pathname !== write.path) fail("OPERATION_BLOCKED", "Invalid passthrough destination", operation);
+    if (write.query !== undefined) {
+      const query = write.query.replaceAll("'", "%27");
+      url.search = `?${query}`;
+      if (url.href !== `${HYBRID_ORIGIN}${write.path}?${query}`) fail("VALIDATION_ERROR", "Percent-encode invalid API query characters", operation);
+    }
+    const body = write.bodyEncoding === "form" ? encodeBody(write.body, "form") : write.body;
+    return send(operation, { method: write.method, effect: "write", decoder: z.unknown(), bodyEncoding: write.bodyEncoding }, url.href, body, {}, true);
+  }
+
+  async function send(operation: string, reviewed: Omit<OperationBinding, "path" | "method"> & { method: OperationBinding["method"] | PassthroughWrite["method"] }, url: string, body: string | undefined, input: RequestOptions, allowEmpty: boolean) {
+    // Identity remains canonical JSON for the write coordinator. Only the sink
+    // loads and verifies the content-addressed upload before encoding the wire body.
+    const wireBody = reviewed.bodyEncoding === "multipart" && body !== undefined ? multipartBody(JSON.parse(body) as Record<string, unknown>) : body;
+    for (let attempt = 0; ; attempt++) {
+      const remaining = deadline - now();
+      if (remaining <= 0) fail("DEADLINE_EXCEEDED", "Invocation deadline exceeded; no request sent", operation);
+      if (requests >= 20) fail("LIMIT_EXCEEDED", "Invocation request limit exceeded", operation);
+      if (input.signal?.aborted) fail("REQUEST_CANCELLED", "Request cancelled; no request sent", operation);
+      requests++;
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      input.signal?.addEventListener("abort", cancel, { once: true });
+      const timer = setTimeout(cancel, remaining);
+      let rateLimits: Record<string, unknown> | undefined;
+      try {
+        const response = await dependencies.fetch(url, {
+          method: reviewed.method, headers: { "api-key": apiKey, "user-agent": "hybrid-axi", accept: reviewed.download ? "*/*" : "application/json",
+            ...(reviewed.download ? { "accept-encoding": "identity" } : {}),
+            ...(body !== undefined && reviewed.bodyEncoding !== "multipart" ? { "content-type": reviewed.bodyEncoding === "form" ? "application/x-www-form-urlencoded" : "application/json" } : {}) },
+          ...(wireBody !== undefined ? { body: wireBody } : {}), redirect: "error", signal: controller.signal,
+        });
+        rateLimits = {};
+        for (const name of ["Api-Limits", "Submission-Limits", "Quick-Scan-Limits", "Sample-Download-Limits"]) {
+          const value = [...response.headers].find(([field]) => field.toLowerCase() === name.toLowerCase()
+            || name === "Submission-Limits" && field.toLowerCase() === 'submission-limits"')?.[1] ?? null;
+          if (value !== null) {
+            try { rateLimits[name] = { value: redact(JSON.parse(value)) }; }
+            catch { rateLimits[name] = { malformed: true }; }
           }
-          for (const name of ["Api-Version", "Webservice-Version", "Retry-After", "RateLimit", "RateLimit-Policy",
-            "RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"]) {
-            const value = response.headers.get(name);
-            if (value !== null) rateLimits[name] = { value: String(redact(value)).slice(0, 1000) };
-          }
-          if (response.status >= 300 && response.status < 400) {
-            await response.body?.cancel();
-            fail("REDIRECT_BLOCKED", "Upstream redirect refused", operation, { status: response.status });
-          }
-          const encoding = response.headers.get("content-encoding");
-          if (reviewed.download && response.ok && encoding !== null && encoding.trim().toLowerCase() !== "identity") {
-            await response.body?.cancel();
-            fail("MALFORMED_RESPONSE", "Encoded artifact delivery cannot preserve upstream bytes", operation, { status: response.status });
-          }
-          if (reviewed.download && response.ok && Number(response.headers.get("content-length")) > 250 * 1024 * 1024 - downloadBytes) {
-            await response.body?.cancel();
-            fail("LIMIT_EXCEEDED", "Invocation response byte limit exceeded", operation, { status: response.status });
-          }
-          const raw = await readBody(response, operation, Boolean(reviewed.download && response.ok));
-          const header = response.headers.get("retry-after");
-          let retryAfter: number | undefined;
-          if (header && /^\d+$/.test(header)) retryAfter = Number(header);
-          else if (header && /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/i.test(header) && Number.isFinite(Date.parse(header))) {
-            retryAfter = Math.max(0, Math.ceil((Date.parse(header) - Date.now()) / 1000));
-          }
-          if (!Number.isFinite(retryAfter)) retryAfter = undefined;
-          if (!response.ok) {
-            if (reviewed.retrySafe && reviewed.effect === "read" && !reviewed.download && input.retry !== false
-              && attempt < 2 && [429, 502, 503, 504].includes(response.status)) {
-              const wait = (retryAfter ?? 1) * 1000;
-              if (retryAfter !== undefined && wait >= deadline - now()) {
-                fail("RATE_LIMITED", "Retry interval exceeds the remaining invocation budget", operation,
-                  { status: response.status, retryAfter }, ["Wait for the reported retry interval before a new invocation"]);
-              }
-              if (wait < deadline - now()) {
-                await new Promise<void>((resolve, reject) => {
-                  const aborted = () => { clearTimeout(waitTimer); reject(new Error("aborted")); };
-                  const waitTimer = setTimeout(() => { controller.signal.removeEventListener("abort", aborted); resolve(); }, wait);
-                  controller.signal.addEventListener("abort", aborted, { once: true });
-                });
-                continue;
-              }
-            }
-            const details = { status: response.status, ...(retryAfter !== undefined ? { retryAfter } : {}) };
-            if (response.status === 401) fail("AUTH_REQUIRED", "API authentication failed", operation, details, ["Run hybrid-axi auth status"]);
-            if (response.status === 403 && reviewed.download) {
-              if (keyLevel === undefined && bindings["key.current"]) {
-                try { await this.request("key.current", { retry: false }); }
-                catch { /* Keep the original denial and an explicitly unknown level. */ }
-              }
-              const restricted = keyLevel === "restricted";
-              fail(restricted ? "KEY_LEVEL_RESTRICTED" : "PERMISSION_DENIED",
-                restricted ? "Restricted key: account vetting is needed for download access"
-                  : `Download denied; key level is ${keyLevel ?? "unknown"}. Non-vetted restricted keys cannot download`,
-                operation, { ...details, keyLevel: keyLevel ?? "unknown", ...(reviewed.requiredKeyLevel ? { requiredKeyLevel: reviewed.requiredKeyLevel } : {}) },
-                ["Run hybrid-axi quota to inspect key level; request account vetting for restricted download access"]);
-            }
-            if (response.status === 403) fail("PERMISSION_DENIED", "API operation denied for this key", operation, details);
-            if (response.status === 429) fail("RATE_LIMITED", "API rate limit reached", operation, details, ["Wait for the reported retry interval before a new invocation"]);
-            let message = "Upstream API request failed";
-            let validationErrors: unknown;
-            try {
-              const body: unknown = JSON.parse(new TextDecoder().decode(raw));
-              if (body && typeof body === "object" && "message" in body && typeof body.message === "string" && body.message.trim()) {
-                message = String(redact(body.message)).replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 1000);
-              }
-              if (body && typeof body === "object" && "validation_errors" in body) {
-                // Redact before truncating so a cut credential cannot escape the registry.
-                let nodes = 100, characters = 8000;
-                const bounded = (value: unknown, depth = 0): unknown => {
-                  if (--nodes < 0 || depth > 4 || characters <= 0) return "[truncated]";
-                  if (typeof value === "string") {
-                    const text = value.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, Math.min(1000, characters));
-                    characters -= text.length;
-                    return text;
-                  }
-                  if (Array.isArray(value)) return value.slice(0, 20).map((child) => bounded(child, depth + 1));
-                  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).slice(0, 20)
-                    .map(([key, child]) => [key.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 100), bounded(child, depth + 1)]));
-                  return value;
-                };
-                validationErrors = bounded(redact(body.validation_errors));
-              }
-            } catch { /* HTML and malformed failures do not expose raw bodies. */ }
-            fail("UPSTREAM_ERROR", message, operation, { ...details, ...(validationErrors !== undefined ? { validation_errors: validationErrors } : {}) });
-          }
-          let responseBody: unknown;
-          const diagnostics = new ResponseDiagnostics({ text: (value) => String(redact(value)) }, ["MALFORMED_RESPONSE"]);
-          if (reviewed.download) responseBody = raw;
-          else if (response.status === 204) responseBody = null;
-          else {
-            try { responseBody = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw)); }
-            catch {
-              diagnostics.record(response.status, response.headers, undefined);
-              fail("MALFORMED_RESPONSE", "Upstream returned invalid JSON", operation, diagnostics.forError({ code: "MALFORMED_RESPONSE" }));
-            }
-          }
-          const decoded = reviewed.decoder.safeParse(responseBody);
-          if (!decoded.success) {
-            diagnostics.record(response.status, response.headers, responseBody);
-            diagnostics.validationFailed(decoded.error.issues);
-            fail("MALFORMED_RESPONSE", "Upstream response does not match the documented contract", operation, diagnostics.forError({ code: "MALFORMED_RESPONSE" }));
-          }
-          if (reviewed.path === "/api/v2/key/current") {
-            const level = (decoded.data as { auth_level_name?: unknown }).auth_level_name;
-            keyLevel = typeof level === "string" && ["restricted", "default", "elevated", "super"].includes(level) ? level : undefined;
-          }
-          return { status: response.status, body: reviewed.download ? decoded.data : redact(decoded.data), rateLimits };
-        } catch (error) {
-          if (error instanceof TransportError) {
-            if (rateLimits !== undefined) error.error.rateLimits = rateLimits;
-            throw error;
-          }
-          const details = rateLimits !== undefined ? { rateLimits } : {};
-          if (controller.signal.aborted) fail(input.signal?.aborted ? "REQUEST_CANCELLED" : "TIMEOUT",
-            "Request outcome is ambiguous; it was not replayed", operation, details, ["Inspect any known result ID before deciding whether to send again"]);
-          fail("NETWORK_ERROR", "Request failed with an unknown outcome; it was not replayed", operation, details);
-        } finally {
-          clearTimeout(timer);
-          input.signal?.removeEventListener("abort", cancel);
         }
+        for (const name of ["Api-Version", "Webservice-Version", "Retry-After", "RateLimit", "RateLimit-Policy",
+          "RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"]) {
+          const value = response.headers.get(name);
+          if (value !== null) rateLimits[name] = { value: String(redact(value)).slice(0, 1000) };
+        }
+        if (response.status >= 300 && response.status < 400) {
+          await response.body?.cancel();
+          fail("REDIRECT_BLOCKED", "Upstream redirect refused", operation, { status: response.status });
+        }
+        const encoding = response.headers.get("content-encoding");
+        if (reviewed.download && response.ok && encoding !== null && encoding.trim().toLowerCase() !== "identity") {
+          await response.body?.cancel();
+          fail("MALFORMED_RESPONSE", "Encoded artifact delivery cannot preserve upstream bytes", operation, { status: response.status });
+        }
+        if (reviewed.download && response.ok && Number(response.headers.get("content-length")) > 250 * 1024 * 1024 - downloadBytes) {
+          await response.body?.cancel();
+          fail("LIMIT_EXCEEDED", "Invocation response byte limit exceeded", operation, { status: response.status });
+        }
+        const raw = await readBody(response, operation, Boolean(reviewed.download && response.ok));
+        const header = response.headers.get("retry-after");
+        let retryAfter: number | undefined;
+        if (header && /^\d+$/.test(header)) retryAfter = Number(header);
+        else if (header && /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/i.test(header) && Number.isFinite(Date.parse(header))) {
+          retryAfter = Math.max(0, Math.ceil((Date.parse(header) - Date.now()) / 1000));
+        }
+        if (!Number.isFinite(retryAfter)) retryAfter = undefined;
+        if (!response.ok) {
+          if (reviewed.retrySafe && reviewed.effect === "read" && !reviewed.download && input.retry !== false
+            && attempt < 2 && [429, 502, 503, 504].includes(response.status)) {
+            const wait = (retryAfter ?? 1) * 1000;
+            if (retryAfter !== undefined && wait >= deadline - now()) {
+              fail("RATE_LIMITED", "Retry interval exceeds the remaining invocation budget", operation,
+                { status: response.status, retryAfter }, ["Wait for the reported retry interval before a new invocation"]);
+            }
+            if (wait < deadline - now()) {
+              await new Promise<void>((resolve, reject) => {
+                const aborted = () => { clearTimeout(waitTimer); reject(new Error("aborted")); };
+                const waitTimer = setTimeout(() => { controller.signal.removeEventListener("abort", aborted); resolve(); }, wait);
+                controller.signal.addEventListener("abort", aborted, { once: true });
+              });
+              continue;
+            }
+          }
+          const details = { status: response.status, ...(retryAfter !== undefined ? { retryAfter } : {}) };
+          if (response.status === 401) fail("AUTH_REQUIRED", "API authentication failed", operation, details, ["Run hybrid-axi auth status"]);
+          if (response.status === 403 && reviewed.download) {
+            if (keyLevel === undefined && bindings["key.current"]) {
+              try { await request("key.current", { retry: false }); }
+              catch { /* Keep the original denial and an explicitly unknown level. */ }
+            }
+            const restricted = keyLevel === "restricted";
+            fail(restricted ? "KEY_LEVEL_RESTRICTED" : "PERMISSION_DENIED",
+              restricted ? "Restricted key: account vetting is needed for download access"
+                : `Download denied; key level is ${keyLevel ?? "unknown"}. Non-vetted restricted keys cannot download`,
+              operation, { ...details, keyLevel: keyLevel ?? "unknown", ...(reviewed.requiredKeyLevel ? { requiredKeyLevel: reviewed.requiredKeyLevel } : {}) },
+              ["Run hybrid-axi quota to inspect key level; request account vetting for restricted download access"]);
+          }
+          if (response.status === 403) fail("PERMISSION_DENIED", "API operation denied for this key", operation, details);
+          if (response.status === 429) fail("RATE_LIMITED", "API rate limit reached", operation, details, ["Wait for the reported retry interval before a new invocation"]);
+          let message = "Upstream API request failed";
+          let validationErrors: unknown;
+          try {
+            const body: unknown = JSON.parse(new TextDecoder().decode(raw));
+            if (body && typeof body === "object" && "message" in body && typeof body.message === "string" && body.message.trim()) {
+              message = String(redact(body.message)).replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 1000);
+            }
+            if (body && typeof body === "object" && "validation_errors" in body) {
+              // Redact before truncating so a cut credential cannot escape the registry.
+              let nodes = 100, characters = 8000;
+              const bounded = (value: unknown, depth = 0): unknown => {
+                if (--nodes < 0 || depth > 4 || characters <= 0) return "[truncated]";
+                if (typeof value === "string") {
+                  const text = value.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, Math.min(1000, characters));
+                  characters -= text.length;
+                  return text;
+                }
+                if (Array.isArray(value)) return value.slice(0, 20).map((child) => bounded(child, depth + 1));
+                if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).slice(0, 20)
+                  .map(([key, child]) => [key.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 100), bounded(child, depth + 1)]));
+                return value;
+              };
+              validationErrors = bounded(redact(body.validation_errors));
+            }
+          } catch { /* HTML and malformed failures do not expose raw bodies. */ }
+          fail("UPSTREAM_ERROR", message, operation, { ...details, ...(validationErrors !== undefined ? { validation_errors: validationErrors } : {}) });
+        }
+        let responseBody: unknown;
+        const diagnostics = new ResponseDiagnostics({ text: (value) => String(redact(value)) }, ["MALFORMED_RESPONSE"]);
+        if (reviewed.download) responseBody = raw;
+        else if (response.status === 204 || allowEmpty && !raw.byteLength) responseBody = null;
+        else {
+          try { responseBody = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw)); }
+          catch {
+            diagnostics.record(response.status, response.headers, undefined);
+            fail("MALFORMED_RESPONSE", "Upstream returned invalid JSON", operation, diagnostics.forError({ code: "MALFORMED_RESPONSE" }));
+          }
+        }
+        const decoded = reviewed.decoder.safeParse(responseBody);
+        if (!decoded.success) {
+          diagnostics.record(response.status, response.headers, responseBody);
+          diagnostics.validationFailed(decoded.error.issues);
+          fail("MALFORMED_RESPONSE", "Upstream response does not match the documented contract", operation, diagnostics.forError({ code: "MALFORMED_RESPONSE" }));
+        }
+        if (operation === "key.current") {
+          const level = (decoded.data as { auth_level_name?: unknown }).auth_level_name;
+          keyLevel = typeof level === "string" && ["restricted", "default", "elevated", "super"].includes(level) ? level : undefined;
+        }
+        return { status: response.status, body: reviewed.download ? decoded.data : redact(decoded.data), rateLimits };
+      } catch (error) {
+        if (error instanceof TransportError) {
+          if (rateLimits !== undefined) error.error.rateLimits = rateLimits;
+          throw error;
+        }
+        const details = rateLimits !== undefined ? { rateLimits } : {};
+        if (controller.signal.aborted) fail(input.signal?.aborted ? "REQUEST_CANCELLED" : "TIMEOUT",
+          "Request outcome is ambiguous; it was not replayed", operation, details, ["Inspect any known result ID before deciding whether to send again"]);
+        fail("NETWORK_ERROR", "Request failed with an unknown outcome; it was not replayed", operation, details);
+      } finally {
+        clearTimeout(timer);
+        input.signal?.removeEventListener("abort", cancel);
       }
-    },
-  };
+    }
+  }
+
+  return { prepare, request, passthrough };
 }

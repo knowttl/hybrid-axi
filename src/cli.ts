@@ -91,6 +91,19 @@ export async function main(argv = process.argv.slice(2), options: {
         if (report) {
           selectors = { config: report.flags["--config"], profile: report.flags["--profile"] };
           if (report.help) return report.help;
+          if (report.passthrough) {
+            if (store.readOnly()) throw new TransportError({ code: "WRITES_DISABLED", message: "HYBRID_AXI_READ_ONLY refuses API writes", operation: report.command });
+            const loaded = store.load(selectors.config);
+            const profile = store.select(loaded.config, selectors.profile, selectors.config);
+            if (profile.source === "env-profile") {
+              throw new TransportError({ code: "WRITES_DISABLED", message: "Environment profiles cannot send API writes; select a file profile", operation: report.command },
+                [suggestion("profile list", selectors.config)]);
+            }
+            const credential = store.credentials(profile);
+            const transport = (options.createTransport ?? createTransport)({ ...credential, redact: (value) => store.redactor.payload(value) });
+            const response = await transport.passthrough(report.passthrough);
+            return store.redactor.payload({ method: report.passthrough.method, path: report.passthrough.path, status: response.status, result: response.body }) as Record<string, unknown>;
+          }
           if (report.guarded) {
             const writes = (options.createWriteCoordinator ?? createWriteCoordinator)(selectors, options.credentials);
             const result = await writes.run(report.operation!, { id: report.positional[0], output: report.output }, {

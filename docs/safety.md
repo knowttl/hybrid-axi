@@ -14,6 +14,11 @@ Then repeat it with `--execute --confirm '<exact preview confirmation>'` to send
 Never replay an ambiguous outcome; inspect the journal and exact destination first.
 See [guarded writes and artifact handling](design.md#guarded-writes-and-artifact-handling) for the coordinator's policy, confirmation, journal and recovery contracts.
 
+## API passthrough writes
+
+[API passthrough writes](behavior.md#api-passthrough-writes) require no write scope, preview, confirmation, approval hook or journal.
+See [profile write policy](configuration.md#profile-write-policy) for the file profile requirement and forced read-only settings.
+
 ## Operation matrix
 
 | Family | Allowlisted operations | Additional requirement |
@@ -26,8 +31,6 @@ See [guarded writes and artifact handling](design.md#guarded-writes-and-artifact
 Preview also requires the operation's configured write scope.
 YARA update/delete previews read current rule state; download and consuming-match previews make no HTTP request.
 There is no environment allow-write gate.
-`HYBRID_AXI_READ_ONLY=1` or `true` forces read-only; unknown nonempty values fail closed.
-A complete environment profile always remains read-only.
 
 ## Read exceptions and artifacts
 
@@ -43,7 +46,9 @@ Output files must be new and private; binary contents never enter stdout or the 
 
 Local allowlists constrain the CLI; they do not grant Hybrid Analysis API permissions.
 See the [operation ledger](design.md#complete-operation-ledger) for reviewed API classifications and the [doctor guide](behavior.md#doctor-and-quota) for probe limits.
-A private journal records redacted intent before sending and outcome afterward.
-Journal failure blocks sends; ambiguous outcomes require manual reconciliation using the audit ID, known result IDs and destination.
-Never replay an unresolved intent.
+A private journal records redacted intent before sending a named write and records the outcome afterward.
+Journal failure blocks named writes.
+Reconcile ambiguous named writes using the audit ID, journal and known result IDs or destination.
+For ambiguous passthrough writes, check the target or known result IDs before sending again.
+Never replay an unresolved write.
 Credentials use environment/private-file SecretRefs; see [configuration](configuration.md).

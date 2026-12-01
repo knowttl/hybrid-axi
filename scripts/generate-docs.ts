@@ -15,7 +15,7 @@ const table = (prefix: string) => ["| Command | Effect | Purpose |", "|---|---|-
   `| \`${prefix} ${name}\` | ${entry.effect} | ${escape(entry.description)} |`)].join("\n");
 
 const groups: [string, string, string][] = [
-  ["api", "Reviewed JSON reads", "api-get"],
+  ["api", "Reviewed JSON reads and ungated passthrough writes", "api-get"],
   ["auth", "Verify local credential availability", "auth-status"],
   ["config", "Locate config and state", "config-path"],
   ["doctor", "Probe credentials, quota and read access", "doctor"],
@@ -49,9 +49,14 @@ const policy = `Read/write classifies API effects, including guarded downloads a
 \`report file\` is read for normal report types and write for bin, dropped-files and memory.
 Quick scans are read exceptions that transmit the supplied sample or URL without write gates, including under read-only policy.
 \`setup hooks\` writes local agent configuration only and requires an explicit request.
-API writes require a file profile's allowWrites and exact operation allowlist, preview, --execute and the exact preview --confirm string.
-HYBRID_AXI_READ_ONLY=true overrides all API write policies.
-Never replay an ambiguous outcome; reconcile the audit ID, private journal and known result IDs.
+Named API writes require a file profile's allowWrites and exact operation allowlist, preview, --execute and the exact preview --confirm string.
+\`api post\`, \`api put\`, \`api patch\` and \`api delete\` send to any path under the reviewed API prefixes as freely as reads, without those gates or a journal; environment-only profiles cannot send them.
+HYBRID_AXI_READ_ONLY=true refuses every API write, including the passthrough.
+The readOnly field in home and auth status describes named writes.
+With a file profile, passthrough writes remain open when HYBRID_AXI_READ_ONLY is unset, empty, 0 or false, even if readOnly is true.
+Never replay an ambiguous outcome.
+For named writes, reconcile the audit ID and private journal and check known result IDs or the destination.
+For passthrough writes, check the target or known result IDs before sending again.
 Downloads require an explicit new output path; save upstream bytes unchanged, never extract or execute.
 Gzip/ZIP delivery does not guarantee password protection.\n`;
 const reference = `${generated}
@@ -153,14 +158,18 @@ Use \`home --offline\` for local context without HTTP or credential-file reads.
 Optional session hooks read local profile context only; install hooks only on explicit request.
 \`doctor\` is an optional diagnostic, making up to seven quota-consuming reads rather than a required startup call.
 \`api get\` allows reviewed JSON reads only, rejecting arbitrary URLs, consuming matches, refreshes and binary routes.
+\`api post\`, \`api put\`, \`api patch\` and \`api delete\` are writes: they send any path under \`/api/v2\`, or \`/api/labs\` with \`--labs\`, with a JSON \`--body\` or \`--form\` object, once and without preview or confirmation.
 
-Keep \`submit *\`, YARA create/update/delete, \`hunting matches\`, \`hash file\` and guarded \`report file\` types bin/dropped-files/memory outside a read allowlist.
+Keep \`api post\`, \`api put\`, \`api patch\`, \`api delete\`, \`submit *\`, YARA create/update/delete, \`hunting matches\`, \`hash file\` and guarded \`report file\` types bin/dropped-files/memory outside a read allowlist.
 Hunting matches irreversibly marks account-wide matches delivered across all rules.
 \`quick-scan file\` and \`quick-scan url\` transmit supplied data even under read-only policy; exclude them too.
 \`report file\` with normal types is an API read but writes a local file.
 \`setup hooks\` changes local agent configuration.
-API writes require a file profile's allowWrites and exact operation allowlist, preview, --execute and exact preview --confirm.
-HYBRID_AXI_READ_ONLY=true overrides API write permission; environment profiles cannot enable writes.
+Named API writes require a file profile's allowWrites and exact operation allowlist, preview, --execute and exact preview --confirm.
+API passthrough writes need no write scope, preview, confirmation or journal, but environment-only profiles cannot send them.
+HYBRID_AXI_READ_ONLY=true refuses every API write, including the passthrough; environment profiles cannot enable writes.
+The readOnly field in home and auth status describes named writes.
+With a file profile, passthrough writes remain open when HYBRID_AXI_READ_ONLY is unset, empty, 0 or false, even if readOnly is true.
 Submissions can make the sample and report visible to the community.
 Downloads are bounded to 250 MiB and require a new output path; save unchanged, never extract or execute possible live malware.
 Gzip/ZIP password protection is unverified.
@@ -191,7 +200,9 @@ The [command reference](https://github.com/knowttl/hybrid-axi/blob/main/docs/com
 
 Exit 0 is success (including a single pending-state read); exit 1 is runtime failure, a partial batch or an incomplete wait.
 Only explicitly retryable non-consuming reads retry explicit 429/502/503/504 responses, at most twice within transport budgets.
-Never replay an ambiguous search start, quick scan, consuming read or write; reconcile audit ID, private journal and known result IDs.
+Never replay an ambiguous search start, quick scan, consuming read or write.
+For named writes, reconcile the audit ID and private journal and check known result IDs or the destination.
+For passthrough writes, check the target or known result IDs before sending again.
 `;
 const readmePath = new URL("README.md", root);
 const readme = readFileSync(readmePath, "utf8");

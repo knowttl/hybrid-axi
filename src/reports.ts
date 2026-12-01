@@ -2,7 +2,7 @@ import { AxiError } from "axi-sdk-js";
 import { reportArtifacts, reportCatalogue, reportReads } from "./report-catalogue.js";
 import { transportBindings, suggestion } from "./catalogue.js";
 import { artifactOutput, saveArtifact } from "./report-file.js";
-import { TransportError, type RequestOptions, type Transport } from "./transport-core.js";
+import { TransportError, type PassthroughWrite, type RequestOptions, type Transport } from "./transport-core.js";
 import { searchCommand } from "./search.js";
 import { guardedArtifacts } from "./download-catalogue.js";
 import { waitForResult } from "./bounded-wait.js";
@@ -17,6 +17,7 @@ export function parseReport(argv: string[]) {
   const command = [argv.slice(0, 3).join(" "), argv.slice(0, 2).join(" ")].find((name) => Object.hasOwn(reportCatalogue, name));
   if (!command) return undefined;
   const entry = reportCatalogue[command]!;
+  const rawWrite = command.startsWith("api ") && command !== "api get";
   const usage = (message: string): never => { throw new AxiError(message, "VALIDATION_ERROR", [
     `Valid flags for ${command}: ${Object.keys(entry.flags).join(", ")}`, ...entry.examples,
   ]); };
@@ -30,11 +31,12 @@ export function parseReport(argv: string[]) {
     if (["--help", "--full", "--labs", "--execute", "--dry-run"].includes(word)) flags[word] = "true";
     else {
       const value = argv[++index];
-      if (!value?.trim() || value.startsWith("-")) usage(`Flag requires a value: ${flagName}`);
+      const jsonValue = rawWrite && (word === "--body" || word === "--form");
+      if (!value?.trim() || (!jsonValue && value.startsWith("-"))) usage(`Flag requires a value: ${flagName}`);
       flags[word] = value!;
     }
   }
-  const needsId = command.startsWith("report ") || command === "hash file" || command === "api get";
+  const needsId = command.startsWith("report ") || command === "hash file" || command.startsWith("api ");
   if (positional.length > (command === "report batch" ? 20 : needsId ? 1 : 0)) usage(command === "report batch" ? "Batch accepts at most 20 known IDs" : "Unexpected positional argument");
   if (flags["--help"]) return { command, flags, positional, help: { command, ...entry } };
   if (needsId && (command === "report batch" ? !positional.length : positional.length !== 1)) usage(command === "report batch" ? "At least one known report ID is required" : "One positional identifier or API path is required");
@@ -50,6 +52,7 @@ export function parseReport(argv: string[]) {
   let operation = command;
   let output: string | undefined;
   let guarded = false;
+  let passthrough: PassthroughWrite | undefined;
   const request: RequestOptions = { ...(command.startsWith("report ") ? { pathParams: { id: positional[0]! } } : {}) };
   if (command === "report file" || command === "hash file") {
     const type = command === "hash file" ? "bin" : flags["--type"];
@@ -59,17 +62,20 @@ export function parseReport(argv: string[]) {
     guarded = command === "hash file" || Object.hasOwn(guardedArtifacts, type!);
     if (!guarded && ["--execute", "--dry-run", "--confirm"].some((name) => flags[name] !== undefined)) usage("Execution flags apply only to guarded artifact types");
     operation = command === "hash file" ? "hash-download-bin" : guarded ? guardedArtifacts[type as keyof typeof guardedArtifacts].operation : `report artifact ${type}`;
-  } else if (command === "api get") {
+  } else if (command.startsWith("api ")) {
     const path = positional[0]!;
     if (/^[A-Za-z]:\//.test(path)) throw new AxiError("API path was converted to a Windows drive path", "VALIDATION_ERROR", [
       "Git Bash rewrote the leading slash. Pass the path without it (report/<id>/summary) or set MSYS_NO_PATHCONV=1",
     ]);
-    const [rawPathname, queryText] = path.split("?");
+    const queryStart = path.indexOf("?");
+    const rawPathname = queryStart === -1 ? path : path.slice(0, queryStart);
+    const queryText = queryStart === -1 ? undefined : path.slice(queryStart + 1);
     const pathname = rawPathname && !rawPathname.startsWith("/") ? `/${rawPathname}` : rawPathname;
     try { decodeURIComponent(queryText ?? ""); } catch { usage("Invalid API query encoding"); }
-    if (!pathname?.startsWith("/") || /[\\%#\x00-\x20\x7f]/u.test(pathname) || pathname.includes("//") || path.split("?").length > 2
+    if (!pathname?.startsWith("/") || /[\\%#\x00-\x20\x7f]/u.test(pathname) || pathname.includes("//") || (!rawWrite && queryText?.includes("?"))
       || pathname.split("/").some((part) => part === "." || part === "..")) usage("Use a relative reviewed API path without encoding or traversal");
     const absolute = `/api/${flags["--labs"] ? "labs" : "v2"}${pathname}`;
+    if (rawWrite) return { command, flags, positional, operation, request, output, guarded, passthrough: passthroughWrite(command, absolute, queryText, flags, usage) };
     const allowed = new Set([...Object.keys(reportReads), ...Object.keys(rawSearch), "key.current", "key.submission-quota"]);
     let found = false;
     for (const [name, binding] of Object.entries(transportBindings)) {
@@ -100,7 +106,28 @@ export function parseReport(argv: string[]) {
     }
     if (command === "feed abuse") request.query = { page: Number(flags["--page"] ?? "1") };
   }
-  return { command, flags, positional, operation, request, output, guarded };
+  return { command, flags, positional, operation, request, output, guarded, passthrough };
+}
+
+function passthroughWrite(command: string, path: string, queryText: string | undefined, flags: Record<string, string>, usage: (message: string) => never): PassthroughWrite {
+  if (flags["--body"] !== undefined && flags["--form"] !== undefined) usage("Choose --body or --form");
+  const method = command.slice(4).toUpperCase() as PassthroughWrite["method"];
+  const target = { method, path, query: queryText };
+  const form = flags["--form"];
+  const text = flags["--body"] ?? form;
+  if (text === undefined) return target;
+  let body: unknown;
+  try {
+    body = JSON.parse(text, form === undefined ? undefined : (_key, value: unknown, context?: { source: string }) =>
+      typeof value === "number" && Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value)) ? context!.source : value);
+  } catch { usage(`${form === undefined ? "--body" : "--form"} must be valid JSON`); }
+  if (form === undefined) return { ...target, body: text };
+  const field = (value: unknown) => typeof value === "string" || typeof value === "boolean";
+  if (body && typeof body === "object" && !Array.isArray(body)
+    && Object.values(body).every((value) => Array.isArray(value) ? value.every(field) : field(value))) {
+    return { ...target, body, bodyEncoding: "form" };
+  }
+  return usage("--form must be a JSON object of strings, finite numbers with safe integers, booleans or arrays of those values");
 }
 
 export async function reportCommand(parsed: NonNullable<ReturnType<typeof parseReport>>, transport: Transport): Promise<Record<string, unknown>> {
