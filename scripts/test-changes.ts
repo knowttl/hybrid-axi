@@ -33,7 +33,7 @@ try {
   const base = git(["merge-base", "origin/main", "HEAD"]).trim();
   if (!base) throw new Error("Cannot compute changed files: merge base is empty");
   const changed = [...new Set([
-    ...git(["diff", "--name-only", "-z", base, "--"]).split("\0"),
+    ...git(["diff", "--no-renames", "--name-only", "-z", base, "--"]).split("\0"),
     ...git(["ls-files", "--others", "--exclude-standard", "-z"]).split("\0"),
   ].filter(Boolean))];
   const baseline = selective ? [] : ["test/packaged-cli.test.ts", "test/test-selection.test.ts"];

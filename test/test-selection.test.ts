@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { expect, test } from "vitest";
@@ -161,6 +161,28 @@ test("selective mode skips tests when there are no changes against origin/main",
     expect(executed.status, executed.stderr).toBe(0);
     expect(executed.stdout).toContain("no-changes");
     expect(executed.stdout).toContain("skipping tests");
+  } finally { fixture.cleanup(); }
+});
+
+test("selective mode falls back to full suite when a shared file is renamed into docs", () => {
+  const fixture = repository();
+  try {
+    const git = (...args: string[]) => {
+      const result = spawnSync("git", args, { cwd: fixture.directory, encoding: "utf8" });
+      expect(result.status, result.stderr).toBe(0);
+    };
+    mkdirSync(join(fixture.directory, "test/fixtures"), { recursive: true });
+    writeFileSync(join(fixture.directory, "test/fixtures/example.md"), "fixture content for rename detection\n");
+    git("add", "test/fixtures/example.md");
+    git("-c", "user.name=Synthetic", "-c", "user.email=synthetic@example.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "add fixture");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    appendFileSync(join(fixture.directory, ".git/config"), "\n[diff]\n\trenames = true\n");
+    mkdirSync(join(fixture.directory, "docs"), { recursive: true });
+    renameSync(join(fixture.directory, "test/fixtures/example.md"), join(fixture.directory, "docs/example.md"));
+    git("add", "-A");
+    const result = fixture.plan("--selective");
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ mode: "full-suite", vitestArgs: ["run"] });
   } finally { fixture.cleanup(); }
 });
 
