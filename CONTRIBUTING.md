@@ -83,6 +83,7 @@ Populate the dependency cache once with `corepack pnpm install --frozen-lockfile
 node scripts/isolated.ts corepack pnpm install --offline --frozen-lockfile --ignore-scripts --config.confirm-modules-purge=false
 corepack pnpm run build
 corepack pnpm run lint
+corepack pnpm run test:selective
 corepack pnpm test
 corepack pnpm run spec:check
 corepack pnpm run docs:check
@@ -92,6 +93,7 @@ node bin/hybrid-axi.js --help
 
 Preparation reuses the local dependency cache without network access and isolates HOME, XDG and agent state.
 Tests select affected tests plus fixed packaged-CLI and selection baselines; infrastructure changes run the full suite.
+`corepack pnpm run test:selective` runs only the Vitest files affected by the diff against `origin/main` plus strict typechecking and freshness checks, falls back to the full suite for shared, core, config, lockfile, script, bin, fixture or helper changes, and skips tests on docs-only diffs.
 Missing comparison bases or baseline files fail closed.
 The test command builds the package and verifies specification and documentation freshness under a network-denying preload inherited by child Node processes.
 Packed tests install local dependency tarballs with npm offline, then exercise version, help, local setup/auth status, opt-in hooks and rejected input.
