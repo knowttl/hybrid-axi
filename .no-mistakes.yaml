@@ -21,7 +21,7 @@ document:
     src/catalogue.ts owns executable commands and help; inventory evidence never grants execution.
     src/cli.ts owns dispatch and the AXI output boundary; bin/ owns executable launch and the version fast path.
     scripts/isolated.ts owns disposable HOME/XDG/agent state and offline dependency-cache reuse.
-    scripts/test.ts owns the full test run: build, Vitest, specification and documentation freshness checks.
+    scripts/test.ts owns the full test run: build, tooling typecheck, Vitest, specification and documentation freshness checks.
     test/ owns observable CLI and transport behavior against synthetic fixtures and our fake upstream.
     package.json owns development commands and packaging; .no-mistakes.yaml owns validation policy.
     tsconfig.json owns strict compilation; vitest.config.ts owns test discovery and the network preload.
