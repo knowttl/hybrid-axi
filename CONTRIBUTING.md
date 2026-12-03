@@ -57,8 +57,7 @@ Exempt: validation-boundary tests, contract tests against an agreed schema or re
 `.no-mistakes.yaml` has separate preparation, test and lint commands, following vectra-axi.
 Validation reads trusted commands and review rules from the default branch.
 The configuration targets hybrid-axi's real commands, tests, public repository and private-data review rules.
-Use affected tests plus a fixed critical CLI/safety baseline; shared infrastructure, dependencies, specs and selector changes run the full suite.
-Fail closed when test selection cannot determine the merge base or required baseline.
+Always run the full suite; the suite is short, so there is no test selection.
 Keep the development commands below accurate; do not claim checks passed without running them.
 Verify specification hashes, complete ledger coverage and generated declarations offline.
 Follow the [development commands](#development) to regenerate catalogue documentation and check its freshness.
@@ -83,7 +82,6 @@ Populate the dependency cache once with `corepack pnpm install --frozen-lockfile
 node scripts/isolated.ts corepack pnpm install --offline --frozen-lockfile --ignore-scripts --config.confirm-modules-purge=false
 corepack pnpm run build
 corepack pnpm run lint
-corepack pnpm run test:selective
 corepack pnpm test
 corepack pnpm run spec:check
 corepack pnpm run docs:check
@@ -92,9 +90,7 @@ node bin/hybrid-axi.js --help
 ```
 
 Preparation reuses the local dependency cache without network access and isolates HOME, XDG and agent state.
-Tests select affected tests plus fixed packaged-CLI and selection baselines; infrastructure changes run the full suite.
-`corepack pnpm run test:selective` runs only the Vitest files affected by the diff against `origin/main` plus strict typechecking and freshness checks, falls back to the full suite for shared, core, config, lockfile, script, bin, fixture or helper changes, and skips tests on docs-only diffs.
-Missing comparison bases or baseline files fail closed.
+`corepack pnpm test` always runs the full suite; `corepack pnpm run test:selective` is an alias for it.
 The test command builds the package and verifies specification and documentation freshness under a network-denying preload inherited by child Node processes.
 Packed tests install local dependency tarballs with npm offline, then exercise version, help, local setup/auth status, opt-in hooks and rejected input.
 Transport and CLI tests route validated logical URLs to our synthetic HTTPS upstream, trusting only its test certificate.
@@ -108,7 +104,7 @@ New inventory entries do not enable commands; executable bindings belong to `src
 After building, `corepack pnpm run docs:generate` regenerates the README group table, `docs/commands.md` and `skills/hybrid-axi/SKILL.md`.
 `docs:check` fails when any committed generated document is stale.
 
-`.no-mistakes.yaml` separates offline preparation, affected tests and linting, and declares that no hosted CI is configured.
+`.no-mistakes.yaml` separates offline preparation, tests and linting, and declares that no hosted CI is configured.
 Pull requests target `knowttl/hybrid-axi` with base `main`; validation never authorizes merging or publication by itself.
 
 ## Releases
