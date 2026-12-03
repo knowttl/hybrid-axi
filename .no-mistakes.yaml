@@ -21,7 +21,7 @@ document:
     src/catalogue.ts owns executable commands and help; inventory evidence never grants execution.
     src/cli.ts owns dispatch and the AXI output boundary; bin/ owns executable launch and the version fast path.
     scripts/isolated.ts owns disposable HOME/XDG/agent state and offline dependency-cache reuse.
-    scripts/test-changes.ts owns affected-test selection and the fixed critical baseline.
+    scripts/test.ts owns the full test run: build, tooling typecheck, Vitest, specification and documentation freshness checks.
     test/ owns observable CLI and transport behavior against synthetic fixtures and our fake upstream.
     package.json owns development commands and packaging; .no-mistakes.yaml owns validation policy.
     tsconfig.json owns strict compilation; vitest.config.ts owns test discovery and the network preload.
@@ -30,7 +30,7 @@ test:
     HARD RULE: never contact hybrid-analysis.com or any live service and never provision services.
     Validate offline using synthetic credentials, fixtures and our own fake upstream only.
     Drive the packed CLI version/help/home and rejected-input journeys with the inherited network guard.
-    Use affected tests plus the fixed baseline; shared infrastructure changes require the full suite.
+    Run the full suite; there is no test selection.
     Review all evidence for private data before publishing it in this PUBLIC repository.
 review:
   max_fix_rounds: 2
