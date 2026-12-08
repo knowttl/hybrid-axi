@@ -27,7 +27,7 @@ No design research calls an API operation or uses a credential.
 | Sensitive artifacts | Allow guarded downloads, save bytes as provided, never extract, execute, encrypt or repackage; gzip/ZIP delivery does not promise password protection. |
 | Hunting matches | The recent-matches GET consumes delivery state and is a guarded write, including preview, execute and exact confirmation. |
 | Credentials | One `api-key` header for both APIs, default SecretRef `{"env":"HYBRID_AXI_API_KEY"}`, private-file references supported. |
-| Delivery | Tool-specific no-mistakes configuration in T1, full local validation and private-data check, auto-merge on green; npm trusted publishing later. |
+| Delivery | Full local validation (`corepack pnpm test`) plus independent review and private-data check, auto-merge on green; npm trusted publishing later. |
 | Hosted use | Separate final artium-axi PR after npm publication, pinned released version and managed key. |
 
 ## Evidence and API contracts
@@ -447,7 +447,7 @@ Apply the recorded Q1/Q2 decisions in the affected slices; no design approval al
 
 | Slice | Dependencies | Scope | Verify |
 |---|---|---|---|
-| T1 | Design | Scaffold: package, strict TS/ESM, pnpm, bin/src/test layout, catalogue skeleton, version fast path, generated spec types and offline spec checks. Land tool-specific `.no-mistakes.yaml` with separate prepare/test/lint commands, private-data review rules and auto-merge on green on main before feature slices. | Offline build/lint, hash and 62-operation inventory checks, packed version/help baseline, no network; configuration consumes real hybrid-axi commands and targets `knowttl/hybrid-axi` with base `main`. |
+| T1 | Design | Scaffold: package, strict TS/ESM, pnpm, bin/src/test layout, catalogue skeleton, version fast path, generated spec types and offline spec checks. Land the local check command, private-data review rules and auto-merge on green on main before feature slices. | Offline build/lint, hash and 62-operation inventory checks, packed version/help baseline, no network; the check consumes real hybrid-axi commands and targets `knowttl/hybrid-axi` with base `main`. |
 | T2 | T1 | Profiles, env/file SecretRefs, private-file handling, redaction, credential schema and local home/auth/setup/profile/config commands. | Precedence, file protections on both platform branches, no argv key, key-current/user stripping, no network. |
 | T3 | T2 | Closed transport, errors, budgets, quota, doctor, fake upstream and process-tree network guard. | Restricted/unknown key-level 403, per-group doctor denial rows and continued probes, vetted-download advice, quota/header parsing, redirects, timeout no replay, malformed bodies and synthetic secret sentinels. |
 | T4 | T3 | Hash show/search, search terms, Labs overview and sync/async query run/results. | Positive/empty/pending/denied fixtures, term count/returned/incompleteness and date-narrowing guidance, both query modes, bounded result fetching/resume, no duplicate start, unknown-field passthrough. |
