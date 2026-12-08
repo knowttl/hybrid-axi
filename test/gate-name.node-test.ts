@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { scanGateName } from "./support/gate-name.ts";
+
+const { scanGateName } = (await import(new URL("./support/gate-name.ts", import.meta.url).href)) as typeof import("./support/gate-name.js");
 
 function withTree(parent: string, files: Record<string, string>, run: (root: URL) => void) {
   const base = mkdtempSync(join(tmpdir(), parent));
