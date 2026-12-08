@@ -54,9 +54,8 @@ Tests are never required first; a change is verified end to end against the beha
 Exempt: validation-boundary tests, contract tests against an agreed schema or recording, and regression tests that cite the bug they reproduce.
 <!-- END canonical test-quality rules -->
 
-`.no-mistakes.yaml` has separate preparation, test and lint commands, following vectra-axi.
-Validation reads trusted commands and review rules from the default branch.
-The configuration targets hybrid-axi's real commands, tests, public repository and private-data review rules.
+The maintainer's merge gate runs `corepack pnpm test` and an independent review before merge.
+Review checks the public-repository and private-data rules.
 Always run the full suite; the suite is short, so there is no test selection.
 Keep the development commands below accurate; do not claim checks passed without running them.
 Verify specification hashes, complete ledger coverage and generated declarations offline.
@@ -76,10 +75,9 @@ Do not add agent co-author trailers automatically.
 ## Development
 
 Use Node.js 24 and Corepack with the pinned pnpm version.
-Populate the dependency cache once with `corepack pnpm install --frozen-lockfile --ignore-scripts` before offline validation.
+Populate the dependency cache once with `corepack pnpm install --frozen-lockfile --ignore-scripts` before offline validation; `corepack pnpm test` then installs offline from that cache itself.
 
 ```sh
-node scripts/isolated.ts corepack pnpm install --offline --frozen-lockfile --ignore-scripts --config.confirm-modules-purge=false
 corepack pnpm run build
 corepack pnpm run lint
 corepack pnpm test
@@ -104,8 +102,7 @@ New inventory entries do not enable commands; executable bindings belong to `src
 After building, `corepack pnpm run docs:generate` regenerates the README group table, `docs/commands.md` and `skills/hybrid-axi/SKILL.md`.
 `docs:check` fails when any committed generated document is stale.
 
-`.no-mistakes.yaml` separates offline preparation, tests and linting, and declares that no hosted CI is configured.
-Pull requests target `knowttl/hybrid-axi` with base `main`; validation never authorizes merging or publication by itself.
+Pull requests target `knowttl/hybrid-axi` with base `main`; a passing check never authorizes merging or publication by itself.
 
 ## Releases
 

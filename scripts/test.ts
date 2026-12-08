@@ -7,6 +7,7 @@ const steps: [string, ...string[]][] = [
   ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"],
   ["node_modules/typescript/bin/tsc", "-p", "tsconfig.tooling.json"],
   ["node_modules/vitest/vitest.mjs", "run"],
+  ["test/gate-name.node-test.ts"],
   ["scripts/specs.ts", "--check"],
   ["scripts/generate-docs.ts", "--check"],
 ];
