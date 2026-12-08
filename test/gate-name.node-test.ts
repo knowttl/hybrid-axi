@@ -4,8 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-
-const { scanGateName } = (await import(new URL("./support/gate-name.ts", import.meta.url).href)) as typeof import("./support/gate-name.js");
+import { scanGateName } from "./support/gate-name.ts";
 
 function withTree(parent: string, files: Record<string, string>, run: (root: URL) => void) {
   const base = mkdtempSync(join(tmpdir(), parent));
@@ -30,7 +29,7 @@ test("guard scans docs Markdown with any extension case or the markdown suffix",
   });
 });
 
-test("the offline dependency preparation runs from the repo's own test script", () => {
+test("the offline dependency preparation runs from the repo test script", () => {
   const scripts = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).scripts;
   assert.match(scripts.pretest ?? "", /isolated\.ts corepack pnpm install --offline --frozen-lockfile --ignore-scripts/);
 });

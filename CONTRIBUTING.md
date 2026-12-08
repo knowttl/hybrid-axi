@@ -75,9 +75,10 @@ Do not add agent co-author trailers automatically.
 ## Development
 
 Use Node.js 24 and Corepack with the pinned pnpm version.
-Populate the dependency cache once with `corepack pnpm install --frozen-lockfile --ignore-scripts` before offline validation; `corepack pnpm test` then installs offline from that cache itself.
+Populate the dependency cache once with `corepack pnpm install --frozen-lockfile --ignore-scripts` before offline validation.
 
 ```sh
+node scripts/isolated.ts corepack pnpm install --offline --frozen-lockfile --ignore-scripts --config.confirm-modules-purge=false
 corepack pnpm run build
 corepack pnpm run lint
 corepack pnpm test
