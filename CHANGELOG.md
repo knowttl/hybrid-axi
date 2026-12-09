@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.7](https://github.com/knowttl/hybrid-axi/compare/v0.1.6...v0.1.7) (2026-12-09)
+
+
+### Features
+
+* add test:selective command with shared-file fallback ([#42](https://github.com/knowttl/hybrid-axi/issues/42)) ([c3ab162](https://github.com/knowttl/hybrid-axi/commit/c3ab1620a1ca1f62d1e10113596bc041fc8ffa9a))
+
+
+### Bug Fixes
+
+* retired-gate guard flags the gate name after a dot ([#48](https://github.com/knowttl/hybrid-axi/issues/48)) ([6e3981d](https://github.com/knowttl/hybrid-axi/commit/6e3981dc1d719c7482c3de0a17772e1369dfde1b))
+
 ## [0.1.6](https://github.com/knowttl/hybrid-axi/compare/v0.1.5...v0.1.6) (2026-12-01)
 
 
