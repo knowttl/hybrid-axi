@@ -45,3 +45,9 @@ test("guard reports offender paths with forward slashes whatever the platform se
   assert.equal(toForwardSlashes("docs\\guides\\a.MD", "\\"), "docs/guides/a.MD");
   assert.equal(toForwardSlashes("docs/a.md", "/"), "docs/a.md");
 });
+
+test("guard flags the gate name after a dot and skips CHANGELOG.<ext> only", () => {
+  withTree("gate-dot-", { "docs/a.md": "see .no-mistakes.yaml\n", "docs/CHANGELOG.txt.md": "no-mistakes\n", "docs/CHANGELOG.md": "no-mistakes\n" }, (root) => {
+    assert.deepEqual(scanGateName(root).sort(), ["docs/CHANGELOG.txt.md:1", "docs/a.md:1"]);
+  });
+});
