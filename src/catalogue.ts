@@ -74,7 +74,7 @@ export const catalogue = {
   "setup hooks": {
     effect: "write",
     description: "Explicitly install or repair local-only Claude Code, Codex and OpenCode session integrations; no API calls",
-    flags: { "--help": "Show help without installing", "--scope": "user (default) or project; Codex hooks feature is always enabled in user config" },
+    flags: { "--help": "Show help without installing", "--scope": "user (default) or project" },
     examples: ["hybrid-axi setup hooks", "hybrid-axi setup hooks --scope project"],
   },
 } as const;
