@@ -3,7 +3,6 @@ import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSyn
 import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parse, stringify, type TomlTable } from "smol-toml";
 import { catalogue } from "./catalogue.js";
 
 function portableCommand(entry: string): string {
@@ -95,17 +94,6 @@ export function setupHooks(argv: string[]): Record<string, unknown> {
       return `${JSON.stringify(next, null, 2)}\n`;
     });
   }
-  // The Codex feature switch belongs to user config even for project hooks.
-  update(join(codexHome, "config.toml"), (current) => {
-    const config = parse(current, { integersAsBigInt: true });
-    const features = config.features ?? {};
-    if (typeof features !== "object" || features === null || Array.isArray(features) || features instanceof Date) throw new Error("Invalid features table");
-    const table = features as TomlTable;
-    if (table.hooks === true) return current;
-    table.hooks = true;
-    config.features = table;
-    return stringify(config);
-  });
   const managedMarker = `axi-sdk-js managed opencode plugin: ${marker}`;
   update(join(openCode, "plugins/axi-hybrid-axi-hook.js"), (current) => {
     if (current && !current.includes(managedMarker)) throw new Error("Unmanaged plugin");
