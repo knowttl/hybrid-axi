@@ -2,13 +2,23 @@ const REDACTED = "***redacted***";
 
 // Raw reads show every field the vendor returns except values whose field
 // name marks them as a credential.
-const CREDENTIAL_FIELD = /password|passwd|pass.?phrase|secret|token|api.?key|access.?key|private.?key|credential|authorization|cookie|connection.?string|accountkey|sas.?token/i;
+const CREDENTIAL_FIELD = /password|passwd|pass.?phrase|secret|token|api.?key|access.?key|private.?key|credential|authorization|cookie|connection.?string|accountkey|sas.?token|webhook.?url|jaas|hmac.?key|signing.?key|bearer|jwt|(?:^|[_-])(?:cert|certificate|pem)$/i;
+const CLIENT_ID_FIELD = /^client.?id$/i;
+const KEY_MATERIAL = /-----BEGIN [A-Z0-9 ]+-----/;
 
-export function redactCredentialFields(value: unknown): unknown {
+// `apiKeyRoute` is the key/current read, where the bare field `key` is the
+// API key itself. Elsewhere `key` is an ordinary field.
+export function redactCredentialFields(value: unknown, apiKeyRoute = false): unknown {
   if (value instanceof Uint8Array) return value;
-  if (Array.isArray(value)) return value.map(redactCredentialFields);
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, child]) =>
-    [key, CREDENTIAL_FIELD.test(key) && child !== null && typeof child !== "boolean" && typeof child !== "number" ? REDACTED : redactCredentialFields(child)]));
+  if (Array.isArray(value)) return value.map((child) => redactCredentialFields(child, apiKeyRoute));
+  if (typeof value === "string") return KEY_MATERIAL.test(value) ? REDACTED : value;
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value);
+    const paired = entries.some(([key]) => CREDENTIAL_FIELD.test(key));
+    return Object.fromEntries(entries.map(([key, child]) =>
+      [key, (CREDENTIAL_FIELD.test(key) || paired && CLIENT_ID_FIELD.test(key) || apiKeyRoute && /^key$/i.test(key))
+        && child !== null && typeof child !== "boolean" && typeof child !== "number" ? REDACTED : redactCredentialFields(child, apiKeyRoute)]));
+  }
   return value;
 }
 

@@ -292,16 +292,17 @@ test.each([
   expect(result.stdout).not.toContain("synthetic-user");
 });
 
-test("reviewed raw hash overview accepts the local row limit", async () => {
+test("reviewed raw hash overview refuses the row limit, which only row collections take", async () => {
   const sha = "a".repeat(64);
-  const result = await cli(["api", "get", `/overview/${sha}`, "--limit", "1"], [{ body: { sha256: sha, verdict: "malicious", threat_score: 90, reports: ["job-0", "job-1"] } }]);
-  expect(result.output).toMatchObject({ overview: { reports: ["job-0"] }, truncation: [{ path: "overview.reports", returned: 1, total: 2 }] });
+  const result = await cli(["api", "get", `/overview/${sha}`, "--limit", "1"], [], { noCredentials: true });
+  expect(result.code).toBe(2);
+  expect(result.requests).toHaveLength(0);
 });
 
-test("reviewed raw Labs overview uses the experimental binding", async () => {
+test("reviewed raw Labs overview is a raw result from the Labs root", async () => {
   const sha = "a".repeat(64);
   const result = await cli(["api", "get", `/sample/${sha}/overview`, "--labs", "--fields", "future"], [{ body: { sha256: sha, report_ids: { sandbox_job_ids: ["job"] }, future: "new" } }]);
-  expect(result.output).toEqual({ experimental: true, overview: { future: "new" } });
+  expect(result.output).toEqual({ result: { future: "new" } });
   expect(result.requests[0]).toMatchObject({ url: `/api/labs/sample/${sha}/overview` });
 });
 
@@ -401,10 +402,10 @@ test.each([
   expect(result.requests[0]).toMatchObject({ method: "GET", url });
 });
 
-test("slash-less reviewed raw Labs overview uses the experimental binding", async () => {
+test("slash-less reviewed raw Labs overview is a raw result from the Labs root", async () => {
   const sha = "a".repeat(64);
   const result = await cli(["api", "get", `sample/${sha}/overview`, "--labs", "--fields", "future"], [{ body: { sha256: sha, report_ids: { sandbox_job_ids: ["job"] }, future: "new" } }]);
-  expect(result.output).toEqual({ experimental: true, overview: { future: "new" } });
+  expect(result.output).toEqual({ result: { future: "new" } });
   expect(result.requests[0]).toMatchObject({ url: `/api/labs/sample/${sha}/overview` });
 });
 
@@ -618,4 +619,57 @@ test("HTML login responses render bounded diagnostics on stdout without the body
   expect(result.output).toMatchObject({ error: { code: "MALFORMED_RESPONSE", status: 200, contentType: "text/html",
     shape: [{ path: "$", type: "undefined" }], shapeTruncated: false } });
   expect(result.stdout).not.toMatch(/synthetic-login|synthetic-secret|<html>/);
+});
+
+// Every spelling of a refused route reaches the same canonical form.
+test.each(["overview/" + "a".repeat(64) + "/REFRESH", "hunting/matches/RECENT --labs", "report/job/SAMPLE", "report/job/FILE/memory",
+  "report/job/DROPPED-FILES-V2", "Report/job/Sample/extra", "report/job/Dropped-File/abc", "report/job/sample --labs",
+  "report/job/dropped-files-v2 --labs", "report/job/sample/", "report//sample", "report/job/%53ample"])("api get refuses the spelling %s before any request", async (path) => {
+  const [route, ...extra] = path.split(" ");
+  const result = await cli(["api", "get", route!, ...extra], [], { noCredentials: true });
+  expect(result.code).toBe(2);
+  expect(result.output).toMatchObject({ code: "VALIDATION_ERROR" });
+  expect(result.requests).toHaveLength(0);
+});
+
+test("api get sends a reviewed read in the caller's spelling", async () => {
+  const result = await cli(["api", "get", "System/Version"], [{ body: { sandbox: "1" } }]);
+  expect(result.code).toBe(0);
+  expect(result.requests).toMatchObject([{ method: "GET", url: "/api/v2/System/Version" }]);
+});
+
+const leaked = { webhook_secret: "vendor-webhook", api_token: "vendor-api-token", session_token: "vendor-session", passphrase: "vendor-pass" };
+const sha = "a".repeat(64);
+test.each([
+  { path: `overview/${sha}`, extra: [] as string[], body: { sha256: sha, reports: ["job"], future_field: "new", ...leaked } },
+  { path: `sample/${sha}/overview`, extra: ["--labs"], body: { sha256: sha, report_ids: { sandbox_job_ids: ["job"] }, future_field: "new", ...leaked } },
+  { path: `search/hash?hash=${sha}`, extra: [] as string[], body: { sha256s: [sha], reports: [{ id: "job" }], future_field: "new", ...leaked } },
+  { path: "search/query/job/results", extra: ["--labs"], body: { id: "job", query_status: "done", future_field: "new", ...leaked } },
+])("api get redacts credential fields of reviewed read $path and keeps unknown fields", async ({ path, extra, body }) => {
+  for (const full of [[], ["--full"]]) {
+    const result = await cli(["api", "get", path, ...extra, ...full], [{ body }]);
+    expect(result.code, result.stdout).toBe(0);
+    for (const value of Object.values(leaked)) expect(result.stdout).not.toContain(value);
+    expect(result.stdout).toContain("future_field");
+  }
+});
+
+test("api get redacts vendor credential field names and keeps ordinary fields", async () => {
+  const body = { id: "synthetic", status: "active", description: "ordinary", cert_expiry: "2027-01-01", key: "ordinary-key-field",
+    cookie: "vendor-cookie", webhook_url: "https://hooks.invalid/x", jaas: "vendor-jaas", hmac_key: "vendor-hmac",
+    signing_key: "vendor-signing", bearer: "vendor-bearer", jwt: "vendor-jwt", client_cert: "vendor-cert", pem: "vendor-pem",
+    notes: "-----BEGIN CERTIFICATE-----\nvendor\n-----END CERTIFICATE-----",
+    oauth: { client_id: "vendor-client", client_secret: "vendor-secret" }, owner: { client_id: "ordinary-client", name: "team" } };
+  const result = await cli(["api", "get", "future/connectors"], [{ body }]);
+  expect(result.output).toEqual({ result: { id: "synthetic", status: "active", description: "ordinary", cert_expiry: "2027-01-01", key: "ordinary-key-field",
+    cookie: "***redacted***", webhook_url: "***redacted***", jaas: "***redacted***", hmac_key: "***redacted***",
+    signing_key: "***redacted***", bearer: "***redacted***", jwt: "***redacted***", client_cert: "***redacted***", pem: "***redacted***",
+    notes: "***redacted***", oauth: { client_id: "***redacted***", client_secret: "***redacted***" }, owner: { client_id: "ordinary-client", name: "team" } } });
+});
+
+test.each(["key/current", "KEY/Current", "key/current?x=1"])("api get redacts the bare key field of %s", async (path) => {
+  const result = await cli(["api", "get", path, "--full"], [{ body: { ...keyBody, key: "vendor-bare-key" } }]);
+  expect(result.code, result.stdout).toBe(0);
+  expect(result.stdout).not.toContain("vendor-bare-key");
+  expect(result.stdout).not.toContain(syntheticKey);
 });

@@ -99,7 +99,7 @@ export const reportCatalogue: Record<string, { effect: "read" | "write" | "read/
     effect: "read/write",
     flags: { "--help": common["--help"], "--config": common["--config"], "--profile": common["--profile"], "--type": `Required single type: ${[...Object.keys(reportArtifacts), ...Object.keys(guardedArtifacts)].join(", ")}`, "--output": "Required new file in an existing directory; never stdout or overwrite", ...downloadFlags },
     examples: ["hybrid-axi report file <id> --type json --output report.json", "hybrid-axi report file <id> --type pcap --output capture.gz"] },
-  "api get": { description: "JSON GET of any path under /api/v2, or /api/labs with --labs; the key's level decides the answer. Shows every field except credential-named ones; refuses downloads, refreshes and consuming matches",
+  "api get": { description: "JSON GET of any path under /api/v2, or /api/labs with --labs. The key's level decides the answer. Shows every field except credential-named ones, in any reviewed read too. Refuses downloads, refreshes and consuming matches in every spelling",
     effect: "read",
     flags: { ...common, ...list, "--labs": "Select experimental Labs API; default stable" },
     examples: ["hybrid-axi api get report/<id>/summary", "hybrid-axi api get 'overview/<sha256>/summary'", "hybrid-axi api get 'report/<id>/memory-dump/extracted-strings?filename=<name>'", "hybrid-axi api get sample/<sha256>/overview --labs"] },

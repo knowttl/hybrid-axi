@@ -175,7 +175,7 @@ Additional command contracts are:
 | `hunting yara create/update/delete` | See [shipped hunting behavior](behavior.md#experimental-hunting). | See [hunting field selections](behavior.md#experimental-hunting). |
 | `hunting matches` | See [shipped hunting behavior](behavior.md#experimental-hunting). | See [hunting field selections](behavior.md#experimental-hunting). |
 | `feed latest` | See [shipped feed behavior](behavior.md#reports-feeds-and-reviewed-raw-reads). | See [feed field selections](../src/report-catalogue.ts). |
-| `api get <path>` | Relative API path plus `--labs` when appropriate; any JSON GET under the API roots, with reviewed bindings keeping their decoders and row windows, and normal output/transport policy. | Every returned field except credential-named ones |
+| `api get <path>` | Relative API path plus `--labs` when appropriate. Any JSON GET under the API roots. A reviewed binding in its exact spelling keeps its decoder and row window, and another spelling is sent as written as a raw read. `canonicalApiPath` gives the one lowercase form that the refusal list and the lookup compare, and refuses empty, dot and encoded segments. | Every returned field except credential-named ones |
 | `api post/put/patch/delete <path>` | See [passthrough behavior](behavior.md#api-passthrough-writes). | method, path, status, result |
 
 `api get` refuses download routes, mixed-effect `/file/{type}`, refresh, consuming matches and full URLs, because the HTTP method alone does not prove a read. The key's level decides every other path.

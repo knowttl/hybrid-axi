@@ -26,7 +26,7 @@ export function commandEffectsDocument(): string {
     effects: { read: "Reads Hybrid Analysis data only", write: "Can change Hybrid Analysis state or download artifacts", local: "Makes no Hybrid Analysis request" },
     commands: Object.keys(catalogue).sort((a, b) => a.localeCompare(b, "en")).map((command) => ({
       command, effect: commandEffect(command),
-      ...(command === "report file" ? { note: "Report formats are reads that save a local file; bin, dropped-files and memory are guarded downloads. Labelled write because one label covers every type." } : {}),
+      ...(command === "report file" ? { note: "Report formats are reads that save a local file. bin, dropped-files and memory are guarded downloads. Labelled write because one label covers every type." } : {}),
       ...(Object.hasOwn(SENDS_DATA, command) ? { sendsCallerData: true, note: SENDS_DATA[command] } : {}),
     })),
   }, null, 2)}\n`;

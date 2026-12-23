@@ -142,7 +142,7 @@
     {
       "command": "report file",
       "effect": "write",
-      "note": "Report formats are reads that save a local file; bin, dropped-files and memory are guarded downloads. Labelled write because one label covers every type."
+      "note": "Report formats are reads that save a local file. bin, dropped-files and memory are guarded downloads. Labelled write because one label covers every type."
     },
     {
       "command": "report memory hex",

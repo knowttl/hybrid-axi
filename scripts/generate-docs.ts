@@ -48,7 +48,7 @@ if (commands.some(([name]) => !groups.some(([group]) => group === name.split(" "
 
 const policy = `Read/write classifies API effects, including guarded downloads and consuming GETs.
 \`report file\` is read for normal report types and write for bin, dropped-files and memory.
-Quick scans are read exceptions that transmit the supplied sample or URL without write gates, including under read-only policy; this is the owner's decision.
+Quick scans are read exceptions that transmit the supplied sample or URL without write gates, including under read-only policy. This is the owner's decision.
 \`command-effects.json\` in the package gives every command a read, write or local label for hosts.
 \`setup hooks\` writes local agent configuration only and requires an explicit request.
 Named API writes require a file profile's allowWrites and exact operation allowlist, preview, --execute and the exact preview --confirm string.
@@ -159,7 +159,7 @@ Configured home reads key level, quota and five recent public reports without re
 Use \`home --offline\` for local context without HTTP or credential-file reads.
 Optional session hooks read local profile context only; install hooks only on explicit request.
 \`doctor\` is an optional diagnostic, making up to seven quota-consuming reads rather than a required startup call.
-\`api get\` reads any JSON path under \`/api/v2\`, or \`/api/labs\` with \`--labs\`, and the key's level decides the answer; a 403 is reported as PERMISSION_DENIED.
+\`api get\` reads any JSON path under \`/api/v2\`, or \`/api/labs\` with \`--labs\`, and the key's level decides the answer. A 403 is reported as PERMISSION_DENIED.
 It shows every returned field except values whose name marks them as a credential, and refuses other hosts, downloads, refreshes and consuming matches.
 \`api post\`, \`api put\`, \`api patch\` and \`api delete\` are writes: they send any path under \`/api/v2\`, or \`/api/labs\` with \`--labs\`, with a JSON \`--body\` or \`--form\` object, once and without preview or confirmation.
 
