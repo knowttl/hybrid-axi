@@ -6,7 +6,6 @@ import { join, resolve, sep } from "node:path";
 import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 import { decode } from "@toon-format/toon";
-import { parse } from "smol-toml";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { fakeHttpsHybrid, keyBody, quotaBody, syntheticKey } from "./support/fake-hybrid.js";
 
@@ -26,7 +25,7 @@ beforeAll(() => {
   const metadata = pack(process.cwd());
   version = metadata.version;
   const tarballs = [join(directory, metadata.filename)];
-  for (const dependency of ["axi-sdk-js", "@toon-format/toon", "zod", "smol-toml"]) {
+  for (const dependency of ["axi-sdk-js", "@toon-format/toon", "zod"]) {
     const source = join(directory, "dependencies", dependency);
     cpSync(realpathSync(resolve("node_modules", dependency)), source, { recursive: true });
     tarballs.push(join(directory, pack(source).filename));
@@ -201,9 +200,7 @@ test.each(["user", "project"])("packed opt-in %s hooks preserve settings and pro
   mkdirSync(join(home, ".codex"), { recursive: true });
   const claudePath = join(root, ".claude/settings.json");
   const codexPath = join(root, ".codex/hooks.json");
-  const configPath = join(home, ".codex/config.toml");
   writeFileSync(claudePath, JSON.stringify({ custom: true, hooks: { SessionStart: [{ hooks: [{ type: "command", command: "unrelated-tool" }] }] } }));
-  writeFileSync(configPath, 'model = "example"\n[features]\nhooks = false\n');
   const result = run("setup", "hooks", "--scope", scope);
   expect(result.status, result.stderr + result.stdout).toBe(0);
   expect(decode(result.stdout)).toMatchObject({ hooks: { status: "installed", scope } });
@@ -212,7 +209,6 @@ test.each(["user", "project"])("packed opt-in %s hooks preserve settings and pro
   expect(claude.hooks.SessionStart[0].hooks[0].command).toBe("unrelated-tool");
   const codex = JSON.parse(readFileSync(codexPath, "utf8"));
   expect(codex.hooks.SessionStart).toHaveLength(1);
-  expect(parse(readFileSync(configPath, "utf8"))).toMatchObject({ model: "example", features: { hooks: true } });
   const hookEntry = join(packageRoot, "bin/hybrid-axi-hook.js");
   if (process.platform !== "win32") expect(codex.hooks.SessionStart[0].hooks[0].command).toBe(`'${hookEntry.replaceAll("'", "'\\''")}'`);
   const context = spawnSync(process.execPath, [hookEntry], { cwd: project, env, encoding: "utf8" });
@@ -225,7 +221,7 @@ test.each(["user", "project"])("packed opt-in %s hooks preserve settings and pro
   const output = { system: [] as string[] };
   await hooks["experimental.chat.system.transform"]({ sessionID: "synthetic-session" }, output);
   expect(decode(output.system[0]!)).toMatchObject({ readOnly: true });
-  const files = [claudePath, codexPath, configPath, pluginPath];
+  const files = [claudePath, codexPath, pluginPath];
   const before = files.map((path) => ({ text: readFileSync(path, "utf8"), modified: statSync(path).mtimeMs }));
   expect(run("setup", "hooks", "--scope", scope).status).toBe(0);
   expect(files.map((path) => ({ text: readFileSync(path, "utf8"), modified: statSync(path).mtimeMs }))).toEqual(before);
@@ -252,10 +248,24 @@ test("packed hook setup repairs stale paths and respects the first executable on
   expect(JSON.parse(readFileSync(settings, "utf8")).hooks.SessionStart).toHaveLength(1);
 });
 
+test.each([["missing", undefined], ["existing", 'model = "example"\n[features]\nhooks = false\n']])("packed hook setup never creates or edits Codex config.toml: %s", (_name, contents) => {
+  const home = mkdtempSync(join(directory, "codex-config-"));
+  const config = join(home, ".codex/config.toml");
+  if (contents !== undefined) {
+    mkdirSync(join(home, ".codex"));
+    writeFileSync(config, contents);
+  }
+  const result = spawnSync(process.execPath, [entry, "setup", "hooks"], { env: hookEnvironment(home), cwd: home, encoding: "utf8" });
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+  expect(existsSync(join(home, ".codex/hooks.json"))).toBe(true);
+  if (contents === undefined) expect(existsSync(config)).toBe(false);
+  else expect(readFileSync(config).equals(Buffer.from(contents))).toBe(true);
+});
+
 test("packed hook setup reports configuration failures without exposing their contents", () => {
   const home = mkdtempSync(join(directory, "hook-error-"));
   mkdirSync(join(home, ".codex"));
-  writeFileSync(join(home, ".codex/config.toml"), 'secret = "synthetic-do-not-print"\nfeatures = false\n');
+  writeFileSync(join(home, ".codex/hooks.json"), '{"secret": "synthetic-do-not-print",');
   const result = spawnSync(process.execPath, [entry, "setup", "hooks"], { env: hookEnvironment(home), cwd: home, encoding: "utf8" });
   expect(result.status).toBe(1);
   expect(decode(result.stdout)).toMatchObject({ code: "HOOK_INSTALL_FAILED" });

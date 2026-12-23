@@ -1021,7 +1021,7 @@ Explicitly install or repair local-only Claude Code, Codex and OpenCode session 
 | Flag | Meaning |
 |---|---|
 | `--help` | Show help without installing |
-| `--scope` | user (default) or project; Codex hooks feature is always enabled in user config |
+| `--scope` | user (default) or project |
 
 ```sh
 hybrid-axi setup hooks

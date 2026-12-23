@@ -14,7 +14,8 @@ Either integration is sufficient; both are optional.
 
 The default user scope installs Claude Code SessionStart hooks, Codex SessionStart hooks and an OpenCode ambient plugin.
 Project scope writes `.claude`, `.codex` and `.opencode` in the current directory instead.
-Both scopes enable Codex's hooks feature in user configuration.
+Setup never creates or edits Codex's `config.toml`.
+Codex 0.124 and later run hooks by default, so set `[features] hooks = true` there yourself only if you turned hooks off.
 User configuration honors `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `XDG_CONFIG_HOME` for the respective agent.
 Setup preserves unrelated configuration, repairs moved executable paths and makes repeated installs a no-op.
 On POSIX, the hook uses a PATH-verified binary name when it resolves to this installation, otherwise its quoted absolute path.
@@ -37,6 +38,4 @@ Remove only hybrid-axi's SessionStart entries, preserving unrelated hooks, from 
 User paths honor `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `XDG_CONFIG_HOME` respectively.
 Identify managed entries by `hybrid-axi-hook` in the command, arguments or installed entry path.
 Windows Codex entries also contain an encoded `commandWindows`; remove the corresponding managed entry as a unit.
-Both install scopes enable `features.hooks` in the user's Codex `config.toml`.
-Leave that feature enabled when other hooks need it.
 Restart the agent session after removal.
