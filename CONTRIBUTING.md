@@ -107,12 +107,16 @@ Pull requests target `knowttl/hybrid-axi` with base `main`; a passing check neve
 ## Releases
 
 Release Please prepares version and changelog changes on `main`.
-The release workflow is limited to release management, build, packing and npm publication with provenance.
-There is no pull-request test workflow, and the release job runs no tests or specification and documentation freshness checks.
-All tests, freshness checks and public-data review run locally before delivery.
+The release workflow is limited to release management, the release checks, build, packing and npm publication with provenance.
+There is no pull-request or push test workflow, and all tests, freshness checks and public-data review run locally before delivery.
+A release is published only after `corepack pnpm test` passes on the release tag in the same workflow run.
 Publication requires npm trusted publishing configured for `knowttl/hybrid-axi`, workflow `release-please.yml`, and the repository variable `NPM_TRUSTED_PUBLISHING=true`.
 Pushes to `main` publish only when Release Please creates a release.
 To publish an existing GitHub release whose npm publication was skipped, open Actions, select `release-please`, choose Run workflow on `main`, and supply the release's exact `tag`.
 Manual dispatch validates that the tag names an existing, non-draft GitHub release before the publish job can run; it does not bump the version or create another release.
-Both paths use the same gated publish job: check out the tag, require it to equal `v` plus the checked-out `package.json` version, install dependencies, build and pack the release.
+Both paths first run the `verify` job, which checks out the tag with read-only repository access, installs the frozen lockfile and runs the full suite.
+The publish job needs `verify` to succeed, then checks out the same tag, requires it to equal `v` plus the checked-out `package.json` version, installs dependencies, builds and packs the release.
 The packed artifact is published through GitHub OIDC with `id-token: write` and `npm publish --provenance`, without a stored npm token.
+If `verify` fails, nothing is published, and the release tag and GitHub release stay without an npm package.
+For a runner or network fault, re-run the failed jobs of that workflow run, or run the workflow manually with the same `tag`.
+For a real defect, fix it on `main` and merge the next Release Please pull request, which verifies and publishes the next version.
