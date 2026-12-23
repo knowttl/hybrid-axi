@@ -201,10 +201,12 @@ Use the no-slash form in Git Bash to avoid automatic Windows path conversion, or
 Drive-prefixed paths fail before credential resolution with that recovery hint.
 It reads any JSON path under `/api/v2`, or `/api/labs` with `--labs`, such as `sample/<sha256>/overview`, and the API key's level decides the answer.
 A 401, 403, 404 or other refusal is reported with its status and exit 1, never as empty data.
-A path that matches a reviewed read with a valid query keeps that read's decoder, row window and `--limit`. Any other path is sent with its query exactly as written.
+A path that matches a reviewed read with a valid query keeps that read's decoder, row window and `--limit`.
+The hash overview, the Labs overview, the hash search and query results are the exception: they print the whole answer as `result` with every field, and refuse `--limit`, because their named commands already give the row window.
+Any other path is sent with its query exactly as written.
 Every returned field is shown, except values whose field name marks them as a credential (for example `api_key`, `password`, `token` or `client_secret`), which stay redacted. The key itself is redacted everywhere.
 A binary or non-JSON body fails as `MALFORMED_RESPONSE` and is never printed.
-Full URLs, encoded or traversing paths, sample, dropped-file, memory and report artifact downloads (including the generic `/file/{type}` route), refreshes and consuming matches are refused, including paths below them.
+Full URLs, encoded or traversing paths, paths with a semicolon, sample, dropped-file, memory and report artifact downloads (including the generic `/file/{type}` route), refreshes and consuming matches are refused, including paths below them.
 Downloads keep their own commands and opt-in, and consuming matches keep `hunting matches`.
 Raw reads cannot supply headers, credentials, origins or larger budgets.
 

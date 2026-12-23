@@ -13,7 +13,7 @@ import { redactCredentialFields } from "./redact.js";
 // hunting feed marks matches delivered. Paths below these routes are refused too.
 const rawGetRefusals: readonly { template: string; message: string; help: string }[] = [
   ...Object.values(transportBindings).filter((binding) => binding.method === "GET" && (binding.download || binding.effect !== "read"))
-    .map((binding) => ({ template: binding.path, message: binding.download ? "Downloads use their own command and opt-in, never api get" : "This GET changes vendor state; use its guarded command",
+    .map((binding) => ({ template: binding.path, message: binding.download ? "Downloads use their own command and opt-in, never api get" : "This GET changes vendor state. Use its guarded command",
       help: binding.download ? "Use hybrid-axi report file or hash file, which keep the download opt-in and private file checks" : "Use hybrid-axi hunting matches, which previews the account-wide consumption first" })),
   ...["/api/v2/report/{id}/file/{type}", "/api/v2/report/{id}/dropped-file/{hash}", "/api/v2/report/{id}/dropped-file-raw/{hash}",
     "/api/v2/report/{id}/dropped-files"].map((template) => ({ template, message: "Downloads use their own command and opt-in, never api get",
@@ -26,10 +26,10 @@ const rawGetRefusals: readonly { template: string; message: string; help: string
 // operation lookup compare only this form, and the request keeps the
 // caller's spelling. A path that has no single canonical form is refused.
 export function canonicalApiPath(pathname: string): string {
-  if (!pathname.startsWith("/") || /[\\%#\x00-\x20\x7f]/u.test(pathname)
+  if (!pathname.startsWith("/") || /[\\%#;\x00-\x20\x7f]/u.test(pathname)
     || pathname.slice(1).split("/").some((part) => part === "" || part === "." || part === "..")) {
     throw new AxiError("Use a relative reviewed API path without encoding or traversal", "VALIDATION_ERROR", [
-      "API paths cannot contain empty, . or .. segments, percent-encoding, backslashes or control characters",
+      "API paths cannot contain empty, . or .. segments, percent-encoding, semicolons, backslashes or control characters",
     ]);
   }
   return pathname.toLowerCase();
@@ -218,7 +218,7 @@ export async function reportCommand(parsed: NonNullable<ReturnType<typeof parseR
       response = await transport.read(parsed.rawRead.path, parsed.rawRead.query);
     } else response = waiting ? { body: waiting.value } : await transport.request(operation!, request);
     if (command === "api get") response = { ...response, body: redactCredentialFields(response.body,
-      operation === "key.current" || /^\/api\/v2\/key\/current$/i.test(parsed.rawRead?.path ?? "")) };
+      operation === "key.current" || /^\/api\/(?:v2|labs)\/key\/current$/i.test(parsed.rawRead?.path ?? "")) };
   }
   catch (error) {
     if (operation === "report show" && error instanceof TransportError && error.error.status === 410) {

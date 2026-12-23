@@ -14,10 +14,11 @@ export function redactCredentialFields(value: unknown, apiKeyRoute = false): unk
   if (typeof value === "string") return KEY_MATERIAL.test(value) ? REDACTED : value;
   if (value && typeof value === "object") {
     const entries = Object.entries(value);
-    const paired = entries.some(([key]) => CREDENTIAL_FIELD.test(key));
+    const holdsValue = (child: unknown): boolean => child !== null && typeof child !== "boolean" && typeof child !== "number";
+    const paired = entries.some(([key, child]) => CREDENTIAL_FIELD.test(key) && holdsValue(child));
     return Object.fromEntries(entries.map(([key, child]) =>
       [key, (CREDENTIAL_FIELD.test(key) || paired && CLIENT_ID_FIELD.test(key) || apiKeyRoute && /^key$/i.test(key))
-        && child !== null && typeof child !== "boolean" && typeof child !== "number" ? REDACTED : redactCredentialFields(child, apiKeyRoute)]));
+        && holdsValue(child) ? REDACTED : redactCredentialFields(child, apiKeyRoute)]));
   }
   return value;
 }

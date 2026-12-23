@@ -168,7 +168,7 @@ export function constructTransport(options: { credential: Credential; origin?: s
   }
 
   function rawDestination(operation: string, path: string, rawQuery: string | undefined): URL {
-    if (!/^\/api\/(v2|labs)\/[^/]/.test(path) || /[\\?#%\x00-\x20\x7f]/u.test(path) || path.includes("//")
+    if (!/^\/api\/(v2|labs)\/[^/]/.test(path) || /[\\?#%;\x00-\x20\x7f]/u.test(path) || path.includes("//")
       || path.split("/").some((part) => part === "." || part === "..")) {
       fail("OPERATION_BLOCKED", "Passthrough path is outside the reviewed API", operation);
     }
@@ -182,7 +182,7 @@ export function constructTransport(options: { credential: Credential; origin?: s
     return url;
   }
 
-  // Raw JSON read of any path under the API roots; the key's level decides
+  // Raw JSON read of any path under the API roots. The key's level decides
   // the answer. Binary bodies fail as malformed and are never printed.
   async function read(path: string, query?: string) {
     const url = rawDestination("api get", path, query);

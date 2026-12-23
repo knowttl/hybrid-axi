@@ -624,7 +624,9 @@ test("HTML login responses render bounded diagnostics on stdout without the body
 // Every spelling of a refused route reaches the same canonical form.
 test.each(["overview/" + "a".repeat(64) + "/REFRESH", "hunting/matches/RECENT --labs", "report/job/SAMPLE", "report/job/FILE/memory",
   "report/job/DROPPED-FILES-V2", "Report/job/Sample/extra", "report/job/Dropped-File/abc", "report/job/sample --labs",
-  "report/job/dropped-files-v2 --labs", "report/job/sample/", "report//sample", "report/job/%53ample"])("api get refuses the spelling %s before any request", async (path) => {
+  "report/job/dropped-files-v2 --labs", "report/job/sample/", "report//sample", "report/job/%53ample",
+  "report/job/sample;v=1", "report/job/sample;", "report/job/file;x=1/memory", "overview/" + "a".repeat(64) + "/refresh;v=1", "hunting/matches/recent;v=1 --labs",
+  "report/job/dropped-files-v2;v=1", "report/job/dropped-file;v=1/abc", "key/current;v=1"])("api get refuses the spelling %s before any request", async (path) => {
   const [route, ...extra] = path.split(" ");
   const result = await cli(["api", "get", route!, ...extra], [], { noCredentials: true });
   expect(result.code).toBe(2);
@@ -659,16 +661,16 @@ test("api get redacts vendor credential field names and keeps ordinary fields", 
     cookie: "vendor-cookie", webhook_url: "https://hooks.invalid/x", jaas: "vendor-jaas", hmac_key: "vendor-hmac",
     signing_key: "vendor-signing", bearer: "vendor-bearer", jwt: "vendor-jwt", client_cert: "vendor-cert", pem: "vendor-pem",
     notes: "-----BEGIN CERTIFICATE-----\nvendor\n-----END CERTIFICATE-----",
-    oauth: { client_id: "vendor-client", client_secret: "vendor-secret" }, owner: { client_id: "ordinary-client", name: "team" } };
+    oauth: { client_id: "vendor-client", client_secret: "vendor-secret" }, owner: { client_id: "ordinary-client", name: "team", token_count: 5 } };
   const result = await cli(["api", "get", "future/connectors"], [{ body }]);
   expect(result.output).toEqual({ result: { id: "synthetic", status: "active", description: "ordinary", cert_expiry: "2027-01-01", key: "ordinary-key-field",
     cookie: "***redacted***", webhook_url: "***redacted***", jaas: "***redacted***", hmac_key: "***redacted***",
     signing_key: "***redacted***", bearer: "***redacted***", jwt: "***redacted***", client_cert: "***redacted***", pem: "***redacted***",
-    notes: "***redacted***", oauth: { client_id: "***redacted***", client_secret: "***redacted***" }, owner: { client_id: "ordinary-client", name: "team" } } });
+    notes: "***redacted***", oauth: { client_id: "***redacted***", client_secret: "***redacted***" }, owner: { client_id: "ordinary-client", name: "team", token_count: 5 } } });
 });
 
-test.each(["key/current", "KEY/Current", "key/current?x=1"])("api get redacts the bare key field of %s", async (path) => {
-  const result = await cli(["api", "get", path, "--full"], [{ body: { ...keyBody, key: "vendor-bare-key" } }]);
+test.each(["key/current", "KEY/Current", "key/current?x=1", "key/current --labs"])("api get redacts the bare key field of %s", async (path) => {
+  const result = await cli(["api", "get", ...path.split(" "), "--full"], [{ body: { ...keyBody, key: "vendor-bare-key" } }]);
   expect(result.code, result.stdout).toBe(0);
   expect(result.stdout).not.toContain("vendor-bare-key");
   expect(result.stdout).not.toContain(syntheticKey);
