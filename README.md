@@ -67,7 +67,7 @@ To remove hooks, delete only the managed SessionStart entries and OpenCode plugi
 <!-- command-registry:start -->
 | Group | Purpose | Read/write | Reference |
 |---|---|---|---|
-| `api` | Reviewed JSON reads and ungated passthrough writes | read/write | [Details](docs/commands.md#api-get) |
+| `api` | JSON reads of any API path and ungated passthrough writes | read/write | [Details](docs/commands.md#api-get) |
 | `auth` | Verify local credential availability | read | [Details](docs/commands.md#auth-status) |
 | `config` | Locate config and state | read | [Details](docs/commands.md#config-path) |
 | `doctor` | Probe credentials, quota and read access | read | [Details](docs/commands.md#doctor) |

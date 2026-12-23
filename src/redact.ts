@@ -1,5 +1,17 @@
 const REDACTED = "***redacted***";
 
+// Raw reads show every field the vendor returns except values whose field
+// name marks them as a credential.
+const CREDENTIAL_FIELD = /password|passwd|pass.?phrase|secret|token|api.?key|access.?key|private.?key|credential|authorization|cookie|connection.?string|accountkey|sas.?token/i;
+
+export function redactCredentialFields(value: unknown): unknown {
+  if (value instanceof Uint8Array) return value;
+  if (Array.isArray(value)) return value.map(redactCredentialFields);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, child]) =>
+    [key, CREDENTIAL_FIELD.test(key) && child !== null && typeof child !== "boolean" && typeof child !== "number" ? REDACTED : redactCredentialFields(child)]));
+  return value;
+}
+
 // One registry follows a credential through output, diagnostics and journal metadata.
 export class SecretRedactor {
   private readonly secrets = new Set<string>();
