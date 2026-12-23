@@ -6,6 +6,44 @@ import { TransportError, type PassthroughWrite, type RequestOptions, type Transp
 import { searchCommand } from "./search.js";
 import { guardedArtifacts } from "./download-catalogue.js";
 import { waitForResult } from "./bounded-wait.js";
+import { redactCredentialFields } from "./redact.js";
+
+// Raw GETs that are not plain reads: artifact and malware downloads keep their
+// guarded commands and opt-in, a refresh starts a new analysis, and the
+// hunting feed marks matches delivered. Paths below these routes are refused too.
+const rawGetRefusals: readonly { template: string; message: string; help: string }[] = [
+  ...Object.values(transportBindings).filter((binding) => binding.method === "GET" && (binding.download || binding.effect !== "read"))
+    .map((binding) => ({ template: binding.path, message: binding.download ? "Downloads use their own command and opt-in, never api get" : "This GET changes vendor state. Use its guarded command",
+      help: binding.download ? "Use hybrid-axi report file or hash file, which keep the download opt-in and private file checks" : "Use hybrid-axi hunting matches, which previews the account-wide consumption first" })),
+  ...["/api/v2/report/{id}/file/{type}", "/api/v2/report/{id}/dropped-file/{hash}", "/api/v2/report/{id}/dropped-file-raw/{hash}",
+    "/api/v2/report/{id}/dropped-files"].map((template) => ({ template, message: "Downloads use their own command and opt-in, never api get",
+    help: "Use hybrid-axi report file or hash file, which keep the download opt-in and private file checks" })),
+  { template: "/api/v2/overview/{sha256}/refresh", message: "A refresh starts a new analysis, so it is not a read",
+    help: "No hybrid-axi command sends a refresh yet" },
+];
+
+// The one canonical form of a raw path. The refusal list and the reviewed
+// operation lookup compare only this form, and the request keeps the
+// caller's spelling. A path that has no single canonical form is refused.
+export function canonicalApiPath(pathname: string): string {
+  if (!pathname.startsWith("/") || /[\\%#;\x00-\x20\x7f]/u.test(pathname)
+    || pathname.slice(1).split("/").some((part) => part === "" || part === "." || part === "..")) {
+    throw new AxiError("Use a relative reviewed API path without encoding or traversal", "VALIDATION_ERROR", [
+      "API paths cannot contain empty, . or .. segments, percent-encoding, semicolons, backslashes or control characters",
+    ]);
+  }
+  return pathname.toLowerCase();
+}
+
+const rootless = (route: string): string[] => route.replace(/^\/api\/(?:v2|labs)(?=\/|$)/, "").split("/");
+
+function rawGetRefusal(canonical: string) {
+  const segments = rootless(canonical);
+  return rawGetRefusals.find(({ template }) => {
+    const parts = rootless(template.toLowerCase());
+    return parts.length <= segments.length && parts.every((part, index) => part.startsWith("{") || part === segments[index]);
+  });
+}
 
 const reportId = /^(?:[A-Za-z0-9_-]{1,256}|[a-f\d]{64}:\d+)$/i;
 const rawSearch = { hashOverview: "hash show", labsOverview: "hash show", hashSearch: "hash search", queryResults: "search results" } as const;
@@ -72,33 +110,43 @@ export function parseReport(argv: string[]) {
     const queryText = queryStart === -1 ? undefined : path.slice(queryStart + 1);
     const pathname = rawPathname && !rawPathname.startsWith("/") ? `/${rawPathname}` : rawPathname;
     try { decodeURIComponent(queryText ?? ""); } catch { usage("Invalid API query encoding"); }
-    if (!pathname?.startsWith("/") || /[\\%#\x00-\x20\x7f]/u.test(pathname) || pathname.includes("//") || (!rawWrite && queryText?.includes("?"))
-      || pathname.split("/").some((part) => part === "." || part === "..")) usage("Use a relative reviewed API path without encoding or traversal");
+    if (!pathname || (!rawWrite && queryText?.includes("?"))) usage("Use a relative reviewed API path without encoding or traversal");
     const absolute = `/api/${flags["--labs"] ? "labs" : "v2"}${pathname}`;
-    if (rawWrite) return { command, flags, positional, operation, request, output, guarded, passthrough: passthroughWrite(command, absolute, queryText, flags, usage) };
+    let canonical: string;
+    try { canonical = canonicalApiPath(absolute); } catch { usage("Use a relative reviewed API path without encoding or traversal"); }
+    if (rawWrite) return { command, flags, positional, operation, request, output, guarded, passthrough: passthroughWrite(command, absolute, queryText, flags, usage), rawRead: undefined };
     const allowed = new Set([...Object.keys(reportReads), ...Object.keys(rawSearch), "key.current", "key.submission-quota"]);
     let found = false;
     for (const [name, binding] of Object.entries(transportBindings)) {
       if (!allowed.has(name) || binding.method !== "GET" || binding.effect !== "read" || binding.download) continue;
       const template = binding.path.split("/");
       const segments = absolute.split("/");
-      if (template.length !== segments.length || template.some((part, index) => !part.startsWith("{") && part !== segments[index])) continue;
+      const lowered = canonical!.split("/");
+      if (template.length !== segments.length || template.some((part, index) => !part.startsWith("{") && part.toLowerCase() !== lowered[index])) continue;
+      // Another spelling of a reviewed route is sent as written through the raw read.
+      if (template.some((part, index) => !part.startsWith("{") && part !== segments[index])) break;
       const pathParams: Record<string, string> = {};
       template.forEach((part, index) => { if (part.startsWith("{")) pathParams[part.slice(1, -1)] = segments[index]!; });
-      if (Object.entries(pathParams).some(([key, value]) => key === "id" ? !reportId.test(value) : !/^[a-f\d]{64}$/i.test(value))) usage("Invalid API path identifier");
+      if (Object.entries(pathParams).some(([key, value]) => key === "id" ? !reportId.test(value) : !/^[a-f\d]{64}$/i.test(value))) continue;
       const query: Record<string, string | number | boolean> = Object.create(null) as Record<string, string | number | boolean>;
+      let duplicate = false;
       for (const [key, value] of new URLSearchParams(queryText)) {
-        if (Object.hasOwn(query, key)) usage("Duplicate API query parameter");
+        if (Object.hasOwn(query, key)) duplicate = true;
         query[key] = key === "page" && /^\d+$/.test(value) ? Number(value) : value;
       }
-      if (binding.query ? !binding.query.safeParse(query).success : Object.keys(query).length) usage("Query does not match the reviewed operation schema");
+      if (duplicate || (binding.query ? !binding.query.safeParse(query).success : Object.keys(query).length)) continue;
       Object.assign(request, { pathParams, query });
       operation = name;
       found = true;
       break;
     }
-    if (!found) usage("API path is not a reviewed JSON read; binary, mixed, refresh, consuming and unbound routes are blocked");
-    if (flags["--limit"] && !reportReads[operation]?.rows && !["hashOverview", "labsOverview", "hashSearch"].includes(operation)) usage("--limit is only available for reviewed row collections");
+    const refusal = rawGetRefusal(canonical!);
+    if (refusal) throw new AxiError(refusal.message, "VALIDATION_ERROR", [refusal.help]);
+    if (!found) {
+      if (flags["--limit"]) usage("--limit is only available for reviewed row collections");
+      return { command, flags, positional, operation: "api get", request, output, guarded, passthrough, rawRead: { path: absolute, ...(queryText === undefined ? {} : { query: queryText }) } };
+    }
+    if (flags["--limit"] && !reportReads[operation]?.rows) usage("--limit is only available for reviewed row collections");
   } else {
     if (command === "report memory strings" || command === "report memory hex") {
       if (!flags["--filename"] || flags["--filename"].length > 4096) usage("--filename is required and must be at most 4096 characters");
@@ -106,7 +154,7 @@ export function parseReport(argv: string[]) {
     }
     if (command === "feed abuse") request.query = { page: Number(flags["--page"] ?? "1") };
   }
-  return { command, flags, positional, operation, request, output, guarded, passthrough };
+  return { command, flags, positional, operation, request, output, guarded, passthrough, rawRead: undefined as { path: string; query?: string } | undefined };
 }
 
 function passthroughWrite(command: string, path: string, queryText: string | undefined, flags: Record<string, string>, usage: (message: string) => never): PassthroughWrite {
@@ -158,13 +206,20 @@ export async function reportCommand(parsed: NonNullable<ReturnType<typeof parseR
     return { results, count: results.length, complete: results.every((item) => !item.error) };
   }
   const waiting = command === "report wait" ? await waitForResult(transport, "report state", positional[0]!, Number(flags["--timeout"])) : undefined;
-  if (Object.hasOwn(rawSearch, operation!)) {
+  if (Object.hasOwn(rawSearch, operation!) && command !== "api get") {
     const target = rawSearch[operation as keyof typeof rawSearch];
     return searchCommand({ command: target, flags: { ...flags, ...(operation === "labsOverview" ? { "--labs": "true" } : {}), ...(operation === "hashSearch" ? { "--hash": String(request!.query!.hash) } : {}) },
       positional: [request!.pathParams?.sha256 ?? request!.pathParams?.id ?? ""], body: {} }, transport);
   }
   let response;
-  try { response = waiting ? { body: waiting.value } : await transport.request(operation!, request); }
+  try {
+    if (parsed.rawRead) {
+      if (!transport.read) throw new TransportError({ code: "OPERATION_BLOCKED", message: "This transport cannot send raw reads", operation: command });
+      response = await transport.read(parsed.rawRead.path, parsed.rawRead.query);
+    } else response = waiting ? { body: waiting.value } : await transport.request(operation!, request);
+    if (command === "api get") response = { ...response, body: redactCredentialFields(response.body,
+      operation === "key.current" || /^\/api\/(?:v2|labs)\/key\/current$/i.test(parsed.rawRead?.path ?? "")) };
+  }
   catch (error) {
     if (operation === "report show" && error instanceof TransportError && error.error.status === 410) {
       throw new TransportError(error.error, [`${suggestion("report children", flags["--config"], flags["--profile"])} ${request!.pathParams!.id}`]);
@@ -176,7 +231,7 @@ export async function reportCommand(parsed: NonNullable<ReturnType<typeof parseR
     const deprecated = Object.values(reportArtifacts).find((binding) => binding.path === artifact.path)?.deprecated;
     return { id: positional[0], type: flags["--type"], ...saveArtifact(output, response.body as Uint8Array, operation!), ...(deprecated ? { deprecated: true, warning: "This normal report format uses the deprecated /report/{id}/file/{type} route" } : {}) };
   }
-  const definition = reportReads[waiting ? "report state" : operation!];
+  const definition = parsed.rawRead ? undefined : reportReads[waiting ? "report state" : operation!];
   const truncation: { path: string; returned: number; total: number }[] = [];
   function trim(value: unknown, path = "result"): unknown {
     if (flags["--full"]) return value;
@@ -192,7 +247,7 @@ export async function reportCommand(parsed: NonNullable<ReturnType<typeof parseR
     return value;
   }
   const select = (value: unknown) => value && typeof value === "object" && !Array.isArray(value) && !flags["--full"]
-    ? Object.fromEntries((flags["--fields"]?.split(",") ?? definition?.fields ?? Object.keys(value)).filter((key) => Object.hasOwn(value, key)).map((key) => [key, (value as Record<string, unknown>)[key]])) : value;
+    ? Object.fromEntries((flags["--fields"]?.split(",") ?? (command === "api get" ? undefined : definition?.fields) ?? Object.keys(value)).filter((key) => Object.hasOwn(value, key)).map((key) => [key, (value as Record<string, unknown>)[key]])) : value;
   const { value: _value, help: _help, ...waitStatus } = waiting ?? {};
   const meta: Record<string, unknown> = { ...waitStatus, ...(waiting ? { id: positional[0] } : {}), ...(definition?.deprecated ? { deprecated: true, warning: "Deprecated latest feed; use hybrid-axi feed detonation for the current feed" } : {}) };
   const help: string[] = [];

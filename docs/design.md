@@ -175,10 +175,10 @@ Additional command contracts are:
 | `hunting yara create/update/delete` | See [shipped hunting behavior](behavior.md#experimental-hunting). | See [hunting field selections](behavior.md#experimental-hunting). |
 | `hunting matches` | See [shipped hunting behavior](behavior.md#experimental-hunting). | See [hunting field selections](behavior.md#experimental-hunting). |
 | `feed latest` | See [shipped feed behavior](behavior.md#reports-feeds-and-reviewed-raw-reads). | See [feed field selections](../src/report-catalogue.ts). |
-| `api get <path>` | Relative API path plus `--labs` when appropriate; reviewed read-only GET bindings, validated query schema and normal output/transport policy. | Operation-specific fields |
+| `api get <path>` | Relative API path plus `--labs` when appropriate. Any JSON GET under the API roots. A reviewed binding in its exact spelling keeps its decoder and row window, except the four search and overview reads that print the whole answer, and another spelling is sent as written as a raw read. `canonicalApiPath` gives the one lowercase form that the refusal list and the lookup compare, and refuses empty, dot and encoded segments and semicolons. | Every returned field except credential-named ones |
 | `api post/put/patch/delete <path>` | See [passthrough behavior](behavior.md#api-passthrough-writes). | method, path, status, result |
 
-`api get` refuses binary routes, mixed-effect `/file/{type}`, refresh, consuming matches, unbound paths and full URLs; the HTTP method alone is insufficient authorization.
+`api get` refuses download routes, mixed-effect `/file/{type}`, refresh, consuming matches and full URLs, because the HTTP method alone does not prove a read. The key's level decides every other path.
 By owner decision (2026-11-30), passthrough writes reach the shared HTTPS sender through a separate transport entry point.
 Named writes still pass through the shared coordinator and require bound-write authorization.
 Drive-prefixed paths get a Git Bash conversion hint before credential resolution; examples omit the leading slash.
@@ -275,7 +275,7 @@ The archive/password discrepancy is documented in the decisions below, without b
 
 Every operation appears once below, keyed by source, method/path and the upstream operation ID.
 `read` is reviewed query behavior, including the explicitly approved quick-scan exception; `write` is guarded behavior for named commands and `blocked` has no named command or `api get` route.
-Ledger classifications govern named commands and `api get`. See [passthrough behavior](behavior.md#api-passthrough-writes) for free-path POST, PUT, PATCH and DELETE requests.
+Ledger classifications govern named commands and the `api get` refusals. See [passthrough behavior](behavior.md#api-passthrough-writes) for free-path POST, PUT, PATCH and DELETE requests.
 For the single mixed artifact operation, effect is resolved from an exhaustive type allowlist before credentials or transport; its default disposition is write.
 Blocked rows identify replacements or explain exclusions; they do not silently add unsupported features.
 

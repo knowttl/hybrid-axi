@@ -9,7 +9,8 @@ Run each command with `--help` for required selectors, defaults and examples.
 
 Read/write classifies API effects, including guarded downloads and consuming GETs.
 `report file` is read for normal report types and write for bin, dropped-files and memory.
-Quick scans are read exceptions that transmit the supplied sample or URL without write gates, including under read-only policy.
+Quick scans are read exceptions that transmit the supplied sample or URL without write gates, including under read-only policy. This is the owner's decision.
+`command-effects.json` in the package gives every command a read, write or local label for hosts.
 `setup hooks` writes local agent configuration only and requires an explicit request.
 Named API writes require a file profile's allowWrites and exact operation allowlist, preview, --execute and the exact preview --confirm string.
 `api post`, `api put`, `api patch` and `api delete` send to any path under the reviewed API prefixes as freely as reads, without those gates or a journal; environment-only profiles cannot send them.
@@ -25,7 +26,7 @@ Gzip/ZIP delivery does not guarantee password protection.
 | Command | Effect | Purpose |
 |---|---|---|
 | `hybrid-axi api delete` | write | Send one DELETE to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed |
-| `hybrid-axi api get` | read | Reviewed JSON GET only: same decoders, redaction, fields and bounds as named reads; rejects binary, mixed-effect, consuming, refresh and unbound routes |
+| `hybrid-axi api get` | read | JSON GET of any path under /api/v2, or /api/labs with --labs. The key's level decides the answer. Shows every field except credential-named ones, in any reviewed read too. Refuses downloads, refreshes and consuming matches in every spelling |
 | `hybrid-axi api patch` | write | Send one PATCH to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed |
 | `hybrid-axi api post` | write | Send one POST to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed |
 | `hybrid-axi api put` | write | Send one PUT to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed |
@@ -104,7 +105,7 @@ hybrid-axi api delete <path>
 
 Effect: **read**.
 
-Reviewed JSON GET only: same decoders, redaction, fields and bounds as named reads; rejects binary, mixed-effect, consuming, refresh and unbound routes
+JSON GET of any path under /api/v2, or /api/labs with --labs. The key's level decides the answer. Shows every field except credential-named ones, in any reviewed read too. Refuses downloads, refreshes and consuming matches in every spelling
 
 | Flag | Meaning |
 |---|---|
@@ -118,6 +119,7 @@ Reviewed JSON GET only: same decoders, redaction, fields and bounds as named rea
 
 ```sh
 hybrid-axi api get report/<id>/summary
+hybrid-axi api get 'overview/<sha256>/summary'
 hybrid-axi api get 'report/<id>/memory-dump/extracted-strings?filename=<name>'
 hybrid-axi api get sample/<sha256>/overview --labs
 ```

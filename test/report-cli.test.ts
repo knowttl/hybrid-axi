@@ -292,16 +292,17 @@ test.each([
   expect(result.stdout).not.toContain("synthetic-user");
 });
 
-test("reviewed raw hash overview accepts the local row limit", async () => {
+test("reviewed raw hash overview refuses the row limit, which only row collections take", async () => {
   const sha = "a".repeat(64);
-  const result = await cli(["api", "get", `/overview/${sha}`, "--limit", "1"], [{ body: { sha256: sha, verdict: "malicious", threat_score: 90, reports: ["job-0", "job-1"] } }]);
-  expect(result.output).toMatchObject({ overview: { reports: ["job-0"] }, truncation: [{ path: "overview.reports", returned: 1, total: 2 }] });
+  const result = await cli(["api", "get", `/overview/${sha}`, "--limit", "1"], [], { noCredentials: true });
+  expect(result.code).toBe(2);
+  expect(result.requests).toHaveLength(0);
 });
 
-test("reviewed raw Labs overview uses the experimental binding", async () => {
+test("reviewed raw Labs overview is a raw result from the Labs root", async () => {
   const sha = "a".repeat(64);
   const result = await cli(["api", "get", `/sample/${sha}/overview`, "--labs", "--fields", "future"], [{ body: { sha256: sha, report_ids: { sandbox_job_ids: ["job"] }, future: "new" } }]);
-  expect(result.output).toEqual({ experimental: true, overview: { future: "new" } });
+  expect(result.output).toEqual({ result: { future: "new" } });
   expect(result.requests[0]).toMatchObject({ url: `/api/labs/sample/${sha}/overview` });
 });
 
@@ -401,17 +402,74 @@ test.each([
   expect(result.requests[0]).toMatchObject({ method: "GET", url });
 });
 
-test("slash-less reviewed raw Labs overview uses the experimental binding", async () => {
+test("slash-less reviewed raw Labs overview is a raw result from the Labs root", async () => {
   const sha = "a".repeat(64);
   const result = await cli(["api", "get", `sample/${sha}/overview`, "--labs", "--fields", "future"], [{ body: { sha256: sha, report_ids: { sandbox_job_ids: ["job"] }, future: "new" } }]);
-  expect(result.output).toEqual({ experimental: true, overview: { future: "new" } });
+  expect(result.output).toEqual({ result: { future: "new" } });
   expect(result.requests[0]).toMatchObject({ url: `/api/labs/sample/${sha}/overview` });
 });
 
-test("prototype-named query parameters cannot disappear during raw validation", async () => {
-  const result = await cli(["api", "get", "/system/version?__proto__=ignored"], [], { noCredentials: true });
+test("prototype-named query parameters reach the vendor exactly as written", async () => {
+  const result = await cli(["api", "get", "/system/version?__proto__=ignored"], [{ body: { sandbox: "1" } }]);
+  expect(result.code).toBe(0);
+  expect(result.requests).toMatchObject([{ method: "GET", url: "/api/v2/system/version?__proto__=ignored" }]);
+});
+
+test.each([
+  { path: "/system/version?api-key=x", url: "/api/v2/system/version?api-key=x" },
+  { path: "system/version?page=1", url: "/api/v2/system/version?page=1" },
+  { path: "report/job/memory-dump/hex-dump?filename=a&filename=b", url: "/api/v2/report/job/memory-dump/hex-dump?filename=a&filename=b" },
+  { path: `overview/${"a".repeat(64)}/summary`, url: `/api/v2/overview/${"a".repeat(64)}/summary` },
+  { path: "future/route?x=1&x=2", url: "/api/v2/future/route?x=1&x=2" },
+  { path: "hunting/future --labs", url: "/api/labs/hunting/future" },
+])("api get reads any path under the API roots: $path", async ({ path, url }) => {
+  const [route, ...extra] = path.split(" ");
+  const body = { id: "synthetic", future_field: { nested: [1, "two"] }, api_key: "vendor-held", nested: { client_secret: "vendor-held", echo: syntheticKey } };
+  const result = await cli(["api", "get", route!, ...extra], [{ body }]);
+  expect(result.code).toBe(0);
+  expect(result.requests).toMatchObject([{ method: "GET", url, headers: { "api-key": syntheticKey } }]);
+  expect(result.output).toEqual({ result: { id: "synthetic", future_field: { nested: [1, "two"] },
+    nested: { client_secret: "***redacted***", echo: "***redacted***" } } });
+  expect(result.stdout).not.toContain(syntheticKey);
+});
+
+test("api get shows unknown fields of a reviewed read without --full", async () => {
+  const result = await cli(["api", "get", "report/job/summary"], [{ body: { ...summary, future_field: "new" } }]);
+  expect(result.output).toEqual({ result: { ...summary, future_field: "new" } });
+});
+
+test.each([
+  { status: 403, code: "PERMISSION_DENIED" },
+  { status: 401, code: "AUTH_REQUIRED" },
+  { status: 404, code: "UPSTREAM_ERROR" },
+])("api get passes the vendor's $status refusal on", async ({ status, code }) => {
+  const result = await cli(["api", "get", "future/route"], [{ status, body: { message: "denied by vendor" } }]);
+  expect(result.code).toBe(1);
+  expect(result.output).toMatchObject({ error: { code, status } });
+  expect(result.requests).toHaveLength(1);
+});
+
+test("api get refuses a binary body without printing it", async () => {
+  const result = await cli(["api", "get", "future/binary"], [{ bytes: new Uint8Array([0x4d, 0x5a, 0x90, 0xff]), headers: { "content-type": "application/octet-stream" } }]);
+  expect(result.code).toBe(1);
+  expect(result.output).toMatchObject({ error: { code: "MALFORMED_RESPONSE" } });
+  expect(result.stdout).not.toContain("MZ");
+});
+
+test.each(["report/job/sample", "report/job/sample/extra", "report/job/file/memory", "report/job/dropped-file/abc", "report/job/dropped-files",
+  `overview/${"a".repeat(64)}/sample`, `overview/${"a".repeat(64)}/refresh`, "hunting/matches/recent --labs"])("api get still refuses %s before any request", async (path) => {
+  const [route, ...extra] = path.split(" ");
+  const result = await cli(["api", "get", route!, ...extra], [], { noCredentials: true });
   expect(result.code).toBe(2);
+  expect(result.output).toMatchObject({ code: "VALIDATION_ERROR" });
   expect(result.requests).toHaveLength(0);
+});
+
+test("api get reads while HYBRID_AXI_READ_ONLY=1 and refuses --limit on an uncatalogued route", async () => {
+  const read = await cli(["api", "get", "future/route"], [{ body: { ok: true } }], { env: { HYBRID_AXI_READ_ONLY: "1" } });
+  expect(read).toMatchObject({ code: 0, output: { result: { ok: true } } });
+  const limited = await cli(["api", "get", "future/route", "--limit", "2"], [], { noCredentials: true });
+  expect(limited).toMatchObject({ code: 2, requests: [] });
 });
 
 test("raw list truncation hints preserve profile, configuration and query selectors", async () => {
@@ -513,8 +571,8 @@ test.each([
   ["report", "file", "job", "--type", "json", "--type", "xml", "--output", "<dir>/artifact"],
   ["report", "file", "job", "--type", "json"], ["report", "file", "job", "--type", "json", "--output", "-"],
   ["feed", "latest", "--limit", "0"], ["feed", "latest", "--page", "2"], ["system", "version", "--full", "--fields", "api"],
-  ...["https://untrusted.invalid/system/version", "//system/version", "/report/job/file/json", "/report/job/file/bin", "/report/job/sample", "/report/job/memory-strings", "/report/job/pcap", "/report/job/dropped-files-v2", "/report/job/dropped-file-raw/hash", "/overview/hash/refresh", "/system/../version", "/system/%76ersion", "/system/version?api-key=x", "/system/version?page=1", "/report/job/memory-dump/hex-dump", "/report/job/memory-dump/hex-dump?filename=a&filename=b", "/report/job/memory-dump/hex-dump?filename=%zz", "/unknown"].map((path) => ["api", "get", path]),
-  ...["https://untrusted.invalid/system/version", "report/job/file/json", "report/job/file/bin", "report/job/sample", "report/job/memory-strings", "report/job/pcap", "report/job/dropped-files-v2", "report/job/dropped-file-raw/hash", "overview/hash/refresh", "system/../version", "../system/version", "./system/version", "system/./version", "system//version", "system/%76ersion", "system\\version", "system/version#fragment", "system/version?api-key=x", "system/version?page=1", "report/job/memory-dump/hex-dump", "report/job/memory-dump/hex-dump?filename=a&filename=b", "report/job/memory-dump/hex-dump?filename=%zz", "unknown"].map((path) => ["api", "get", path]),
+  ...["https://untrusted.invalid/system/version", "//system/version", "/report/job/file/json", "/report/job/file/bin", "/report/job/sample", "/report/job/memory-strings", "/report/job/pcap", "/report/job/dropped-files-v2", "/report/job/dropped-file-raw/hash", "/overview/hash/refresh", "/system/../version", "/system/%76ersion", "/report/job/memory-dump/hex-dump?filename=%zz"].map((path) => ["api", "get", path]),
+  ...["https://untrusted.invalid/system/version", "report/job/file/json", "report/job/file/bin", "report/job/sample", "report/job/memory-strings", "report/job/pcap", "report/job/dropped-files-v2", "report/job/dropped-file-raw/hash", "overview/hash/refresh", "system/../version", "../system/version", "./system/version", "system/./version", "system//version", "system/%76ersion", "system\\version", "system/version#fragment", "report/job/memory-dump/hex-dump?filename=%zz"].map((path) => ["api", "get", path]),
   ["api", "get", "/hunting/matches/recent", "--labs"], ["api", "get", "/system/version", "--headers", "x"],
 ])("invalid or sensitive input fails before credential resolution: %j", async (...argv) => {
   const result = await cli(argv, [], { noCredentials: true });
@@ -561,4 +619,59 @@ test("HTML login responses render bounded diagnostics on stdout without the body
   expect(result.output).toMatchObject({ error: { code: "MALFORMED_RESPONSE", status: 200, contentType: "text/html",
     shape: [{ path: "$", type: "undefined" }], shapeTruncated: false } });
   expect(result.stdout).not.toMatch(/synthetic-login|synthetic-secret|<html>/);
+});
+
+// Every spelling of a refused route reaches the same canonical form.
+test.each(["overview/" + "a".repeat(64) + "/REFRESH", "hunting/matches/RECENT --labs", "report/job/SAMPLE", "report/job/FILE/memory",
+  "report/job/DROPPED-FILES-V2", "Report/job/Sample/extra", "report/job/Dropped-File/abc", "report/job/sample --labs",
+  "report/job/dropped-files-v2 --labs", "report/job/sample/", "report//sample", "report/job/%53ample",
+  "report/job/sample;v=1", "report/job/sample;", "report/job/file;x=1/memory", "overview/" + "a".repeat(64) + "/refresh;v=1", "hunting/matches/recent;v=1 --labs",
+  "report/job/dropped-files-v2;v=1", "report/job/dropped-file;v=1/abc", "key/current;v=1"])("api get refuses the spelling %s before any request", async (path) => {
+  const [route, ...extra] = path.split(" ");
+  const result = await cli(["api", "get", route!, ...extra], [], { noCredentials: true });
+  expect(result.code).toBe(2);
+  expect(result.output).toMatchObject({ code: "VALIDATION_ERROR" });
+  expect(result.requests).toHaveLength(0);
+});
+
+test("api get sends a reviewed read in the caller's spelling", async () => {
+  const result = await cli(["api", "get", "System/Version"], [{ body: { sandbox: "1" } }]);
+  expect(result.code).toBe(0);
+  expect(result.requests).toMatchObject([{ method: "GET", url: "/api/v2/System/Version" }]);
+});
+
+const leaked = { webhook_secret: "vendor-webhook", api_token: "vendor-api-token", session_token: "vendor-session", passphrase: "vendor-pass" };
+const sha = "a".repeat(64);
+test.each([
+  { path: `overview/${sha}`, extra: [] as string[], body: { sha256: sha, reports: ["job"], future_field: "new", ...leaked } },
+  { path: `sample/${sha}/overview`, extra: ["--labs"], body: { sha256: sha, report_ids: { sandbox_job_ids: ["job"] }, future_field: "new", ...leaked } },
+  { path: `search/hash?hash=${sha}`, extra: [] as string[], body: { sha256s: [sha], reports: [{ id: "job" }], future_field: "new", ...leaked } },
+  { path: "search/query/job/results", extra: ["--labs"], body: { id: "job", query_status: "done", future_field: "new", ...leaked } },
+])("api get redacts credential fields of reviewed read $path and keeps unknown fields", async ({ path, extra, body }) => {
+  for (const full of [[], ["--full"]]) {
+    const result = await cli(["api", "get", path, ...extra, ...full], [{ body }]);
+    expect(result.code, result.stdout).toBe(0);
+    for (const value of Object.values(leaked)) expect(result.stdout).not.toContain(value);
+    expect(result.stdout).toContain("future_field");
+  }
+});
+
+test("api get redacts vendor credential field names and keeps ordinary fields", async () => {
+  const body = { id: "synthetic", status: "active", description: "ordinary", cert_expiry: "2027-01-01", key: "ordinary-key-field",
+    cookie: "vendor-cookie", webhook_url: "https://hooks.invalid/x", jaas: "vendor-jaas", hmac_key: "vendor-hmac",
+    signing_key: "vendor-signing", bearer: "vendor-bearer", jwt: "vendor-jwt", client_cert: "vendor-cert", pem: "vendor-pem",
+    notes: "-----BEGIN CERTIFICATE-----\nvendor\n-----END CERTIFICATE-----",
+    oauth: { client_id: "vendor-client", client_secret: "vendor-secret" }, owner: { client_id: "ordinary-client", name: "team", token_count: 5 } };
+  const result = await cli(["api", "get", "future/connectors"], [{ body }]);
+  expect(result.output).toEqual({ result: { id: "synthetic", status: "active", description: "ordinary", cert_expiry: "2027-01-01", key: "ordinary-key-field",
+    cookie: "***redacted***", webhook_url: "***redacted***", jaas: "***redacted***", hmac_key: "***redacted***",
+    signing_key: "***redacted***", bearer: "***redacted***", jwt: "***redacted***", client_cert: "***redacted***", pem: "***redacted***",
+    notes: "***redacted***", oauth: { client_id: "***redacted***", client_secret: "***redacted***" }, owner: { client_id: "ordinary-client", name: "team", token_count: 5 } } });
+});
+
+test.each(["key/current", "KEY/Current", "key/current?x=1", "key/current --labs"])("api get redacts the bare key field of %s", async (path) => {
+  const result = await cli(["api", "get", ...path.split(" "), "--full"], [{ body: { ...keyBody, key: "vendor-bare-key" } }]);
+  expect(result.code, result.stdout).toBe(0);
+  expect(result.stdout).not.toContain("vendor-bare-key");
+  expect(result.stdout).not.toContain(syntheticKey);
 });

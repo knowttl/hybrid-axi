@@ -26,6 +26,7 @@ export type RequestOptions = {
 };
 export type Transport = {
   request(operation: string, options?: RequestOptions): Promise<{ status: number; body: unknown; rateLimits: Record<string, unknown> }>;
+  read?(path: string, query?: string): Promise<{ status: number; body: unknown; rateLimits: Record<string, unknown> }>;
 };
 export type PreparedRequest = Readonly<{ operation: string; method: string; url: string; body?: string; effect: "read" | "write" }>;
 export type PassthroughWrite = Readonly<{
@@ -54,7 +55,8 @@ export function constructTransport(options: { credential: Credential; origin?: s
   fetch: typeof globalThis.fetch;
   now?: () => number;
   consumeWriteAuthorization?: (authorization: unknown, request: { operation: string; method: string; url: string; body?: string }) => boolean;
-}): Transport & { prepare(operation: string, options?: RequestOptions): PreparedRequest; passthrough(write: PassthroughWrite): ReturnType<Transport["request"]> } {
+}): Transport & { prepare(operation: string, options?: RequestOptions): PreparedRequest; passthrough(write: PassthroughWrite): ReturnType<Transport["request"]>;
+  read(path: string, query?: string): ReturnType<Transport["request"]> } {
   const fail = (code: string, message: string, operation = "transport", details = {}, help: readonly string[] = []): never => {
     throw new TransportError({ code, message, operation, ...details }, help);
   };
@@ -165,19 +167,31 @@ export function constructTransport(options: { credential: Credential; origin?: s
     return send(operation, reviewed, url, body, input, false);
   }
 
-  async function passthrough(write: PassthroughWrite) {
-    const operation = `api ${write.method.toLowerCase()}`;
-    if (!/^\/api\/(v2|labs)\/[^/]/.test(write.path) || /[\\?#%\x00-\x20\x7f]/u.test(write.path) || write.path.includes("//")
-      || write.path.split("/").some((part) => part === "." || part === "..")) {
+  function rawDestination(operation: string, path: string, rawQuery: string | undefined): URL {
+    if (!/^\/api\/(v2|labs)\/[^/]/.test(path) || /[\\?#%;\x00-\x20\x7f]/u.test(path) || path.includes("//")
+      || path.split("/").some((part) => part === "." || part === "..")) {
       fail("OPERATION_BLOCKED", "Passthrough path is outside the reviewed API", operation);
     }
-    const url = new URL(write.path, HYBRID_ORIGIN);
-    if (url.origin !== HYBRID_ORIGIN || url.pathname !== write.path) fail("OPERATION_BLOCKED", "Invalid passthrough destination", operation);
-    if (write.query !== undefined) {
-      const query = write.query.replaceAll("'", "%27");
+    const url = new URL(path, HYBRID_ORIGIN);
+    if (url.origin !== HYBRID_ORIGIN || url.pathname !== path) fail("OPERATION_BLOCKED", "Invalid passthrough destination", operation);
+    if (rawQuery !== undefined) {
+      const query = rawQuery.replaceAll("'", "%27");
       url.search = `?${query}`;
-      if (url.href !== `${HYBRID_ORIGIN}${write.path}?${query}`) fail("VALIDATION_ERROR", "Percent-encode invalid API query characters", operation);
+      if (url.href !== `${HYBRID_ORIGIN}${path}?${query}`) fail("VALIDATION_ERROR", "Percent-encode invalid API query characters", operation);
     }
+    return url;
+  }
+
+  // Raw JSON read of any path under the API roots. The key's level decides
+  // the answer. Binary bodies fail as malformed and are never printed.
+  async function read(path: string, query?: string) {
+    const url = rawDestination("api get", path, query);
+    return send("api get", { method: "GET", effect: "read", decoder: z.unknown() }, url.href, undefined, {}, false);
+  }
+
+  async function passthrough(write: PassthroughWrite) {
+    const operation = `api ${write.method.toLowerCase()}`;
+    const url = rawDestination(operation, write.path, write.query);
     const body = write.bodyEncoding === "form" ? encodeBody(write.body, "form") : write.body;
     return send(operation, { method: write.method, effect: "write", decoder: z.unknown(), bodyEncoding: write.bodyEncoding }, url.href, body, {}, true);
   }
@@ -337,5 +351,5 @@ export function constructTransport(options: { credential: Credential; origin?: s
     }
   }
 
-  return { prepare, request, passthrough };
+  return { prepare, request, passthrough, read };
 }

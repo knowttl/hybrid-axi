@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { catalogue, DESCRIPTION, SETUP_GUIDANCE } from "../dist/src/catalogue.js";
+import { commandEffectsDocument } from "../dist/src/command-effects.js";
 
 const root = new URL("../", import.meta.url);
 const check = process.argv.includes("--check");
@@ -15,7 +16,7 @@ const table = (prefix: string) => ["| Command | Effect | Purpose |", "|---|---|-
   `| \`${prefix} ${name}\` | ${entry.effect} | ${escape(entry.description)} |`)].join("\n");
 
 const groups: [string, string, string][] = [
-  ["api", "Reviewed JSON reads and ungated passthrough writes", "api-get"],
+  ["api", "JSON reads of any API path and ungated passthrough writes", "api-get"],
   ["auth", "Verify local credential availability", "auth-status"],
   ["config", "Locate config and state", "config-path"],
   ["doctor", "Probe credentials, quota and read access", "doctor"],
@@ -47,7 +48,8 @@ if (commands.some(([name]) => !groups.some(([group]) => group === name.split(" "
 
 const policy = `Read/write classifies API effects, including guarded downloads and consuming GETs.
 \`report file\` is read for normal report types and write for bin, dropped-files and memory.
-Quick scans are read exceptions that transmit the supplied sample or URL without write gates, including under read-only policy.
+Quick scans are read exceptions that transmit the supplied sample or URL without write gates, including under read-only policy. This is the owner's decision.
+\`command-effects.json\` in the package gives every command a read, write or local label for hosts.
 \`setup hooks\` writes local agent configuration only and requires an explicit request.
 Named API writes require a file profile's allowWrites and exact operation allowlist, preview, --execute and the exact preview --confirm string.
 \`api post\`, \`api put\`, \`api patch\` and \`api delete\` send to any path under the reviewed API prefixes as freely as reads, without those gates or a journal; environment-only profiles cannot send them.
@@ -157,7 +159,8 @@ Configured home reads key level, quota and five recent public reports without re
 Use \`home --offline\` for local context without HTTP or credential-file reads.
 Optional session hooks read local profile context only; install hooks only on explicit request.
 \`doctor\` is an optional diagnostic, making up to seven quota-consuming reads rather than a required startup call.
-\`api get\` allows reviewed JSON reads only, rejecting arbitrary URLs, consuming matches, refreshes and binary routes.
+\`api get\` reads any JSON path under \`/api/v2\`, or \`/api/labs\` with \`--labs\`, and the key's level decides the answer. A 403 is reported as PERMISSION_DENIED.
+It shows every returned field except values whose name marks them as a credential, and refuses other hosts, downloads, refreshes and consuming matches.
 \`api post\`, \`api put\`, \`api patch\` and \`api delete\` are writes: they send any path under \`/api/v2\`, or \`/api/labs\` with \`--labs\`, with a JSON \`--body\` or \`--form\` object, once and without preview or confirmation.
 
 Keep \`api post\`, \`api put\`, \`api patch\`, \`api delete\`, \`submit *\`, YARA create/update/delete, \`hunting matches\`, \`hash file\` and guarded \`report file\` types bin/dropped-files/memory outside a read allowlist.
@@ -209,7 +212,7 @@ const readme = readFileSync(readmePath, "utf8");
 const start = "<!-- command-registry:start -->\n", end = "\n<!-- command-registry:end -->";
 if (readme.split(start).length !== 2 || readme.split(end).length !== 2) throw new Error("README command registry markers missing or duplicated");
 const summary = `${readme.split(start)[0]}${start}${groupTable()}${end}${readme.split(end)[1]}`;
-const outputs = new Map([["docs/commands.md", `${reference.trimEnd()}\n`], ["skills/hybrid-axi/SKILL.md", skill], ["README.md", summary]]);
+const outputs = new Map([["docs/commands.md", `${reference.trimEnd()}\n`], ["skills/hybrid-axi/SKILL.md", skill], ["README.md", summary], ["command-effects.json", commandEffectsDocument()]]);
 let stale = false;
 for (const [path, content] of outputs) {
   const url = new URL(path, root);

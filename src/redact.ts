@@ -1,5 +1,28 @@
 const REDACTED = "***redacted***";
 
+// Raw reads show every field the vendor returns except values whose field
+// name marks them as a credential.
+const CREDENTIAL_FIELD = /password|passwd|pass.?phrase|secret|token|api.?key|access.?key|private.?key|credential|authorization|cookie|connection.?string|accountkey|sas.?token|webhook.?url|jaas|hmac.?key|signing.?key|bearer|jwt|(?:^|[_-])(?:cert|certificate|pem)$/i;
+const CLIENT_ID_FIELD = /^client.?id$/i;
+const KEY_MATERIAL = /-----BEGIN [A-Z0-9 ]+-----/;
+
+// `apiKeyRoute` is the key/current read, where the bare field `key` is the
+// API key itself. Elsewhere `key` is an ordinary field.
+export function redactCredentialFields(value: unknown, apiKeyRoute = false): unknown {
+  if (value instanceof Uint8Array) return value;
+  if (Array.isArray(value)) return value.map((child) => redactCredentialFields(child, apiKeyRoute));
+  if (typeof value === "string") return KEY_MATERIAL.test(value) ? REDACTED : value;
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value);
+    const holdsValue = (child: unknown): boolean => child !== null && typeof child !== "boolean" && typeof child !== "number";
+    const paired = entries.some(([key, child]) => CREDENTIAL_FIELD.test(key) && holdsValue(child));
+    return Object.fromEntries(entries.map(([key, child]) =>
+      [key, (CREDENTIAL_FIELD.test(key) || paired && CLIENT_ID_FIELD.test(key) || apiKeyRoute && /^key$/i.test(key))
+        && holdsValue(child) ? REDACTED : redactCredentialFields(child, apiKeyRoute)]));
+  }
+  return value;
+}
+
 // One registry follows a credential through output, diagnostics and journal metadata.
 export class SecretRedactor {
   private readonly secrets = new Set<string>();
