@@ -107,11 +107,12 @@ Pull requests target `knowttl/hybrid-axi` with base `main`; a passing check neve
 ## Releases
 
 Release Please prepares version and changelog changes on `main`.
-The release workflow is limited to release management, build, artifact freshness, packing and npm publication with provenance; there is no pull-request test workflow.
-All tests and public-data review run locally before delivery.
+The release workflow is limited to release management, build, packing and npm publication with provenance.
+There is no pull-request test workflow, and the release job runs no tests or specification and documentation freshness checks.
+All tests, freshness checks and public-data review run locally before delivery.
 Publication requires npm trusted publishing configured for `knowttl/hybrid-axi`, workflow `release-please.yml`, and the repository variable `NPM_TRUSTED_PUBLISHING=true`.
 Pushes to `main` publish only when Release Please creates a release.
 To publish an existing GitHub release whose npm publication was skipped, open Actions, select `release-please`, choose Run workflow on `main`, and supply the release's exact `tag`.
 Manual dispatch validates that the tag names an existing, non-draft GitHub release before the publish job can run; it does not bump the version or create another release.
-Both paths use the same gated publish job: check out the tag, require it to equal `v` plus the checked-out `package.json` version, install dependencies, build, check specification and documentation freshness, and pack the release.
+Both paths use the same gated publish job: check out the tag, require it to equal `v` plus the checked-out `package.json` version, install dependencies, build and pack the release.
 The packed artifact is published through GitHub OIDC with `id-token: write` and `npm publish --provenance`, without a stored npm token.
