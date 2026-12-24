@@ -201,6 +201,7 @@ An omitted leading slash is added before the existing path validation.
 Use the no-slash form in Git Bash to avoid automatic Windows path conversion, or set `MSYS_NO_PATHCONV=1`.
 Drive-prefixed paths fail before credential resolution with that recovery hint.
 It reads any JSON path under `/api/v2`, or `/api/labs` with `--labs`, such as `sample/<sha256>/overview`, and the API key's level decides the answer.
+A run with `HYBRID_AXI_HOSTED=1` reaches only the reviewed JSON reads, and there the overviews, the hash search and query results print as their named commands do and accept `--limit`.
 A 401, 403, 404 or other refusal is reported with its status and exit 1, never as empty data.
 A path that matches a reviewed read with a valid query keeps that read's decoder, row window and `--limit`.
 The hash overview, the Labs overview, the hash search and query results are the exception: they print the whole answer as `result` with every field, and refuse `--limit`, because their named commands already give the row window.

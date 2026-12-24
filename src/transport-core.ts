@@ -6,8 +6,9 @@ import { cut } from "./redact.js";
 export const HYBRID_ORIGIN = "https://hybrid-analysis.com";
 // redact keeps errors and headers strict. reveal, when given, redacts successful answers.
 // vendorText, when given, also hides the caller's inputs in the vendor's error message of a write.
+// plainRefusals leaves the vendor's message out of a write answered 401 or 403, as release 0.1.x did.
 export type Credential = Readonly<{ apiKey: string; redact: (value: unknown) => unknown; reveal?: (value: unknown) => unknown;
-  vendorText?: (text: string) => string }>;
+  vendorText?: (text: string) => string; plainRefusals?: boolean }>;
 export type OperationBinding = Readonly<{
   method: "GET" | "POST" | "DELETE";
   path: string;
@@ -173,7 +174,7 @@ export function constructTransport(options: { credential: Credential; origin?: s
   }
 
   function rawDestination(operation: string, path: string, rawQuery: string | undefined): URL {
-    if (!/^\/api\/(v2|labs)\/[^/]/.test(path) || /[\\?#%;\x00-\x20\x7f]/u.test(path) || path.includes("//")
+    if (!/^\/api\/(v2|labs)\/[^/]/.test(path) || /[\\?#%\x00-\x20\x7f]/u.test(path) || path.includes("//")
       || path.split("/").some((part) => part === "." || part === "..")) {
       fail("OPERATION_BLOCKED", "Passthrough path is outside the reviewed API", operation);
     }
@@ -190,6 +191,7 @@ export function constructTransport(options: { credential: Credential; origin?: s
   // Raw JSON read of any path under the API roots. The key's level decides
   // the answer. Binary bodies fail as malformed and are never printed.
   async function read(path: string, query?: string) {
+    if (path.includes(";")) fail("OPERATION_BLOCKED", "Passthrough path is outside the reviewed API", "api get");
     const url = rawDestination("api get", path, query);
     return send("api get", { method: "GET", effect: "read", decoder: z.unknown() }, url.href, undefined, {}, false);
   }
@@ -288,7 +290,7 @@ export function constructTransport(options: { credential: Credential; origin?: s
           if (reviewed.effect === "write" && !reviewed.download) {
             if (response.status >= 500) fail("OUTCOME_UNKNOWN", "Operation may have succeeded; never replay this intent", operation, details);
             if (response.status === 401 || response.status === 403) {
-              fail(response.status === 401 ? "AUTH_REQUIRED" : "PERMISSION_DENIED", `The write was refused and nothing changed${vendorMessage ? `. Hybrid Analysis said: ${vendorMessage}` : ""}`,
+              fail(response.status === 401 ? "AUTH_REQUIRED" : "PERMISSION_DENIED", `The write was refused and nothing changed${vendorMessage && !options.credential.plainRefusals ? `. Hybrid Analysis said: ${vendorMessage}` : ""}`,
                 operation, details, response.status === 401 ? ["Run hybrid-axi auth status"] : []);
             }
           }

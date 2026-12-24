@@ -183,6 +183,7 @@ Additional command contracts are:
 | `api post/put/patch/delete <path>` | See [passthrough behavior](behavior.md#api-passthrough-writes). | method, path, status, result |
 
 `api get` refuses download routes, mixed-effect `/file/{type}`, refresh, consuming matches and full URLs, because the HTTP method alone does not prove a read. The key's level decides every other path.
+A hosted run (`HYBRID_AXI_HOSTED=1`) refuses every other path too and prints the four search and overview reads as their named commands do, with `--limit`.
 By owner decision (2026-11-30), passthrough writes reach the shared HTTPS sender through a separate transport entry point.
 Named writes still pass through the shared coordinator and require bound-write authorization.
 Drive-prefixed paths get a Git Bash conversion hint before credential resolution; examples omit the leading slash.

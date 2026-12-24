@@ -148,6 +148,9 @@ const vendor = { id: "synthetic", password: "synthetic-vendor-password", token: 
   client_secret: ["synthetic-vendor-secret"], access_key: "", sas_token: null, note: "plain", echo: syntheticKey, api_key: "synthetic-vendor-api-key" };
 const shownValues = ["synthetic-vendor-password", "4242424242", "synthetic-vendor-key", "synthetic-vendor-secret", "synthetic-vendor-api-key"];
 const get = ["api", "get", "future/connectors"];
+// A hosted run reads only reviewed routes.
+const hostedGet = ["api", "get", "report/synthetic-job/summary", "--full"];
+const hostedVendor = { ...vendor, job_id: "synthetic-job", state: "SUCCESS", verdict: null };
 
 test("vendor secrets of every type are hidden by default and the output says once how to show them", async () => {
   const result = await cli(get, [{ body: vendor }], {}, "open");
@@ -178,7 +181,7 @@ test("the key/current fields stay hidden with showSecrets on", async () => {
 test("a read without a secret has no notice, and a hosted run hides by default", async () => {
   const plain = await cli(get, [{ body: { id: "synthetic", note: "plain" } }], {}, "open");
   expect(plain.body).toEqual({ result: { id: "synthetic", note: "plain" } });
-  const hosted = await cli(get, [{ body: vendor }], { HYBRID_AXI_HOSTED: "1" }, "open");
+  const hosted = await cli(hostedGet, [{ body: hostedVendor }], { HYBRID_AXI_HOSTED: "1" }, "open");
   for (const value of shownValues) expect(hosted.stdout).not.toContain(value);
 });
 
@@ -231,18 +234,19 @@ test.each([
 });
 
 test("a hosted run without showSecrets prints what release 0.1.x printed, without a notice", async () => {
-  const hosted = await cli(get, [{ body: vendor }], { HYBRID_AXI_HOSTED: "1" }, "open");
+  const hosted = await cli(hostedGet, [{ body: hostedVendor }], { HYBRID_AXI_HOSTED: "1" }, "open");
   expect(hosted.body.result).toMatchObject({ password: "***redacted***", note: "plain" });
   expect(hosted.stdout).not.toContain(SECRETS_HIDDEN.slice(0, 40));
-  const environmentProfile = await cli(get, [{ body: vendor }], { ...environment, HYBRID_AXI_HOSTED: "1" });
+  const environmentProfile = await cli(hostedGet, [{ body: hostedVendor }], { ...environment, HYBRID_AXI_HOSTED: "1" });
   expect(environmentProfile.stdout).not.toContain(SECRETS_HIDDEN.slice(0, 40));
 });
 
-test("a hosted run follows an explicit showSecrets false or true", async () => {
+test("a hosted run hides without a notice for showSecrets false and shows for true", async () => {
   writeFileSync(config, JSON.stringify({ version: 1, profiles: { hidden: profile({ showSecrets: false }), shown: profile({ showSecrets: true }) } }), { mode: 0o600 });
-  const hidden = await cli(get, [{ body: vendor }], { HYBRID_AXI_HOSTED: "1" }, "hidden");
-  expect(hidden.body.help).toEqual([SECRETS_HIDDEN]);
-  const shown = await cli(get, [{ body: vendor }], { HYBRID_AXI_HOSTED: "1" }, "shown");
+  const hidden = await cli(hostedGet, [{ body: hostedVendor }], { HYBRID_AXI_HOSTED: "1" }, "hidden");
+  expect(hidden.body.result).toMatchObject({ password: "***redacted***", note: "plain" });
+  expect(hidden.stdout).not.toContain(SECRETS_HIDDEN.slice(0, 40));
+  const shown = await cli(hostedGet, [{ body: hostedVendor }], { HYBRID_AXI_HOSTED: "1" }, "shown");
   for (const value of shownValues) expect(shown.stdout).toContain(value);
 });
 
@@ -349,8 +353,8 @@ test.each([
 });
 
 test("an empty HYBRID_AXI_SHOW_SECRETS counts as unset in a hosted run", async () => {
-  const unset = await cli(get, [{ body: vendor }], { ...environment, HYBRID_AXI_HOSTED: "1" });
-  const empty = await cli(get, [{ body: vendor }], { ...environment, HYBRID_AXI_HOSTED: "1", HYBRID_AXI_SHOW_SECRETS: "" });
+  const unset = await cli(hostedGet, [{ body: hostedVendor }], { ...environment, HYBRID_AXI_HOSTED: "1" });
+  const empty = await cli(hostedGet, [{ body: hostedVendor }], { ...environment, HYBRID_AXI_HOSTED: "1", HYBRID_AXI_SHOW_SECRETS: "" });
   expect(empty.stdout).toBe(unset.stdout);
   expect(empty.stdout).not.toContain(SECRETS_HIDDEN.slice(0, 40));
 });
@@ -386,12 +390,12 @@ test.each([
 });
 
 test.each([
-  ["outside a hosted run", "open", {}, 403, "PERMISSION_DENIED"],
-  ["in a hosted run", "listed", { HYBRID_AXI_HOSTED: "1" }, 401, "AUTH_REQUIRED"],
-] as const)("a write refused with 401 or 403 %s says nothing changed and gives the redacted reason", async (_name, name, extra, status, code) => {
+  ["outside a hosted run", "open", {}, 403, "PERMISSION_DENIED", ". Hybrid Analysis said: Synthetic denial for ***redacted***"],
+  ["in a hosted run", "listed", { HYBRID_AXI_HOSTED: "1" }, 401, "AUTH_REQUIRED", ""],
+] as const)("a write refused with 401 or 403 %s says nothing changed, with the redacted reason outside hosted runs", async (_name, name, extra, status, code, reason) => {
   const { error, records } = await syntheticWrite({ status, body: { message: `Synthetic denial for ${syntheticKey}` } }, name, extra);
   expect(error).toMatchObject({ code, status });
-  expect(error.message).toBe("The write was refused and nothing changed. Hybrid Analysis said: Synthetic denial for ***redacted***");
+  expect(error.message).toBe(`The write was refused and nothing changed${reason}`);
   expect(records.at(-1)).toMatchObject({ result: "FAILED", status });
 });
 
@@ -426,9 +430,9 @@ test.each([
 });
 
 test("a hosted run without showSecrets still drops user and api_key fields, as release 0.1.x did", async () => {
-  const body = { process_list: [{ user: "synthetic-analyst", name: "synthetic.exe" }], api_key: "synthetic-foreign-api-key" };
-  const result = await cli(get, [{ body }], { HYBRID_AXI_HOSTED: "1" }, "open");
-  expect(result.body.result).toEqual({ process_list: [{ name: "synthetic.exe" }] });
+  const body = { job_id: "synthetic-job", state: "SUCCESS", verdict: null, process_list: [{ user: "synthetic-analyst", name: "synthetic.exe" }], api_key: "synthetic-foreign-api-key" };
+  const result = await cli(hostedGet, [{ body }], { HYBRID_AXI_HOSTED: "1" }, "open");
+  expect(result.body.result).toEqual({ job_id: "synthetic-job", state: "SUCCESS", verdict: null, process_list: [{ name: "synthetic.exe" }] });
 });
 
 test.each([
@@ -584,7 +588,7 @@ test("the caller's own secret echoed under a credential field adds no notice, ev
 const hostedHelp = {
   setup: "Show a read-only config template and SecretRef setup guidance without writing files",
   "report file": "Save one artifact unchanged to a new private file, bounded at 250 MiB; bin, dropped-files and memory require write scope, --execute and exact --confirm.",
-  "api get": "JSON GET of any path under /api/v2, or /api/labs with --labs. The key's level decides the answer. Shows every field except credential-named ones, in any reviewed read too. Refuses downloads, refreshes and consuming matches in every spelling",
+  "api get": "Reviewed JSON GET only: same decoders, redaction, fields and bounds as named reads; rejects binary, mixed-effect, consuming, refresh and unbound routes",
   ...Object.fromEntries(["post", "put", "patch", "delete"].map((verb) => [`api ${verb}`, `Send one ${verb.toUpperCase()} to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed`])),
 } as Record<string, string>;
 

@@ -83,7 +83,6 @@ export function constructWriteCoordinator(options: WriteCoordinatorOptions, depe
   const profile = Object.freeze({ ...selected, writes });
   // Answers follow the profile's secrets switch. Previews and errors stay strict.
   const mode = store.secretMode(selected);
-  store.redactor.legacy = mode === "legacy";
   const scope = Object.freeze({ profile: profile.name, origin: profile.origin, allowWrites: writes?.allowWrites, operations: writes?.operations });
   const definitions = Object.fromEntries(Object.entries(dependencies.operations).map(([name, definition]) =>
     [name, { ...definition, warnings: [...(definition.warnings ?? [])], readBackHelp: [...definition.readBackHelp] }]));
@@ -100,7 +99,7 @@ export function constructWriteCoordinator(options: WriteCoordinatorOptions, depe
   const authorizations = new WeakMap<object, string>();
   function sender() {
     return transport ??= constructTransport({ credential: { ...store.credentials(selected), redact: (value) => store.redactor.payload(value),
-      vendorText: (text) => store.redactor.callerText(text), reveal: (value) => mode === "show" ? store.redactor.shown(value) : store.redactor.mark(value) }, origin: scope.origin }, {
+      vendorText: (text) => store.redactor.callerText(text), plainRefusals: mode === "legacy", reveal: (value) => mode === "show" ? store.redactor.shown(value) : store.redactor.mark(value) }, origin: scope.origin }, {
       bindings, fetch: dependencies.fetch,
       consumeWriteAuthorization(authorization, request) {
         if (!authorization || typeof authorization !== "object") return false;

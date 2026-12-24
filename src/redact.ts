@@ -77,19 +77,22 @@ const MIN_ENCODED_SECRET = 8;
 
 // One pass per private-key block: a BEGIN without a later END ends the search,
 // because no later BEGIN can find an END either.
-export function redactPrivateKeys(text: string, marker = REDACTED): string {
-  if (!text.includes("-----BEGIN ")) return text;
+function privateKeySpans(text: string): Place[] {
+  if (!text.includes("-----BEGIN ")) return [];
   const begin = /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----/g;
   const close = /-----END (?:[A-Z]+ )*PRIVATE KEY-----/g;
-  let result = "";
-  let end = 0;
+  const places: Place[] = [];
   for (let match = begin.exec(text); match !== null; match = begin.exec(text)) {
     close.lastIndex = begin.lastIndex;
     if (!close.test(text)) break;
-    result += text.slice(end, match.index) + marker;
-    end = begin.lastIndex = close.lastIndex;
+    places.push([match.index, close.lastIndex]);
+    begin.lastIndex = close.lastIndex;
   }
-  return result + text.slice(end);
+  return places;
+}
+
+export function redactPrivateKeys(text: string, marker = REDACTED): string {
+  return replaceSpans(text, privateKeySpans(text).map(([from, to]) => [from, to, marker]));
 }
 
 const isWord = (code: number): boolean => code >= 48 && code <= 57 || code >= 65 && code <= 90 || code >= 97 && code <= 122 || code === 95;
@@ -97,7 +100,7 @@ const isRun = (code: number): boolean => isWord(code) || code === 45;
 
 // Finds what /\beyJ[\w-]+\.[\w-]+\.[\w-]+\b/g matched, in linear time: the
 // run ends and the last word character are computed once, so no start rescans.
-function jwtSpans(text: string): [number, number][] {
+function jwtSpans(text: string): Place[] {
   if (!text.includes("eyJ")) return [];
   const n = text.length;
   const run = new Int32Array(n + 1);
@@ -112,7 +115,7 @@ function jwtSpans(text: string): [number, number][] {
     lastWord[index] = last;
   }
   const start = /\beyJ/g;
-  const spans: [number, number][] = [];
+  const spans: Place[] = [];
   for (let match = start.exec(text); match !== null; match = start.exec(text)) {
     const first = match.index + 3;
     const firstEnd = run[first]!;
@@ -132,6 +135,27 @@ function jwtSpans(text: string): [number, number][] {
 
 export function redactJwts(text: string, marker = REDACTED): string {
   return replaceSpans(text, jwtSpans(text).map(([from, to]) => [from, to, marker]));
+}
+
+// The value after a name, such as the one in AccountKey=<value>.
+const valueSpans = (pattern: RegExp) => (text: string): Place[] =>
+  [...text.matchAll(pattern)].map(({ 0: match, 1: prefix, index }) => [index + prefix!.length, index + match.length]);
+
+const PATTERNS = [privateKeySpans, valueSpans(/(\bAccountKey=)[^;\s]+/gi), valueSpans(/([?&]sig=)[^&\s]+/gi)] as const;
+// Release 0.1.x searched in this order, and a hosted run that does not show secrets keeps it.
+const LEGACY_PATTERNS = [privateKeySpans, jwtSpans, ...PATTERNS.slice(1)] as const;
+
+// Stands for hidden text in the rules that search next. It has the length of that text, so every place they find is a place in the original.
+const MASK = "\uF8FE";
+const ALL_MASKED = new RegExp(`^${MASK}+$`);
+function mask(text: string, places: readonly (Place | Span)[]): string {
+  let result = "", end = 0;
+  for (const [from, to] of [...places].sort((a, b) => a[0] - b[0])) {
+    if (to <= end) continue;
+    result += text.slice(end, Math.max(end, from)) + MASK.repeat(to - Math.max(end, from));
+    end = to;
+  }
+  return result + text.slice(end);
 }
 
 // A form to find in text. Its percent escapes match with their hex digits in
@@ -179,24 +203,27 @@ function formSpans(text: string, forms: readonly Form[]): Span[] {
   return spans;
 }
 
+type Place = [number, number];
 // A span to hide and its marker. Spans that overlap are hidden together, so a key that starts or
 // contains another one, or a JWT around a key, never leaves a part behind. Spans that only touch keep
-// one marker each. A group that holds the API key prints REDACTED, because showing secrets would too.
-type Span = [number, number, string];
+// one marker each. A group that holds the API key prints REDACTED, because showing secrets would too,
+// unless a wider vendor value stands around the key.
+type Span = [from: number, to: number, marker: string, wider?: true];
 
 function replaceSpans(text: string, spans: Span[]): string {
   if (!spans.length) return text;
   spans.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
-  let result = "", cursor = 0, [start, end, marker] = spans[0]!;
-  for (const [from, to, mark] of spans) {
+  let result = "", cursor = 0, [start, end, marker, wide] = spans[0]!;
+  for (const [from, to, mark, wider] of spans) {
     if (from < end) {
       end = Math.max(end, to);
-      if (mark === REDACTED) marker = REDACTED;
+      if (wider || mark === REDACTED && !wide) marker = mark;
+      wide ||= wider;
       continue;
     }
     result += text.slice(cursor, start) + marker;
     cursor = end;
-    [start, end, marker] = [from, to, mark];
+    [start, end, marker, wide] = [from, to, mark, wider];
   }
   return result + text.slice(cursor, start) + marker + text.slice(end);
 }
@@ -234,15 +261,19 @@ export class SecretRedactor {
   private readonly secrets = new Set<string>();
   private readonly callers = new Set<string>();
   private longestFirst: Form[] | undefined;
+  // The spellings release 0.1.x registered. A spelling added here can stop one of that release's
+  // patterns from matching, so newer ones belong only in `secrets`.
+  private readonly legacySecrets = new Set<string>();
   // Set when a vendor value was replaced, so a read can say how to show it.
   hidden = false;
-  // A hosted run without showSecrets drops every user and api_key field, as release 0.1.x did.
+  // A hosted run that does not show secrets drops every user and api_key field and hides at least what release 0.1.x hid.
   legacy = false;
 
   // Every spelling of the key that one or two encoders make, such as a percent-encoded
   // base64 form or base64 of a JSON-escaped key in a JWT payload. Base64 applied twice is left out.
   add(secret: string | undefined): void {
     if (!secret) return;
+    for (const form of [secret, JSON.stringify(secret).slice(1, -1), ...percentForms(secret)]) this.legacySecrets.add(form);
     this.secrets.add(secret);
     for (const first of ENCODERS) {
       for (const once of first(secret)) {
@@ -283,13 +314,17 @@ export class SecretRedactor {
     return replaceSpans(text, spans);
   }
 
+  text(value: string): string {
+    return replaceSpans(value, this.keySpans(value));
+  }
+
   // vendorJwt, when given, is the marker for every JWT without the key, so the text is searched for tokens once.
-  text(value: string, vendorJwt?: string): string {
+  private keySpans(value: string, vendorJwt?: string): Span[] {
     const forms = this.longestFirst ??= [...this.secrets].sort((a, b) => b.length - a.length).map(compileForm);
-    if (!forms.length) return vendorJwt === undefined ? value : redactJwts(value, vendorJwt);
+    if (!forms.length && vendorJwt === undefined) return [];
     const spans = formSpans(value, forms);
     const jwts = jwtSpans(value);
-    if (!jwts.length) return replaceSpans(value, spans);
+    if (!jwts.length) return spans;
     // A JWT that a key span touches is hidden whole with it, so no part of either is printed.
     // The key spans are merged in order, and one sweep over them and the ordered JWTs finds every overlap.
     const keys: [number, number][] = [];
@@ -304,7 +339,47 @@ export class SecretRedactor {
       if (index < keys.length && keys[index]![0] < to) spans.push([from, to, REDACTED]);
       else if (vendorJwt !== undefined) spans.push([from, to, vendorJwt]);
     }
-    return replaceSpans(value, spans);
+    return spans;
+  }
+
+  // Every rule searches the original text, so no rule can take away text another one needs. The patterns also
+  // run in turn on masked text, because a hidden key can hold the character that would end a vendor value.
+  private vendorSpans(value: string): Span[] {
+    const spans = this.keySpans(value, HIDDEN_TEXT);
+    let masked = mask(value, spans);
+    const add = (places: readonly Place[]): void => {
+      for (const [from, to] of places) {
+        const found = masked.slice(from, to);
+        // A value that is already only a placeholder, such as the API key, is printed the same with showSecrets on.
+        if (found !== REDACTED && found !== HIDDEN_TEXT && !ALL_MASKED.test(found)) spans.push([from, to, HIDDEN_TEXT, true]);
+      }
+    };
+    for (const find of PATTERNS) {
+      const places = find(masked);
+      add(places);
+      masked = mask(masked, places);
+    }
+    for (const find of PATTERNS) add(find(value));
+    if (this.legacy) for (const [from, to] of this.legacyPlaces(value)) spans.push([from, to, HIDDEN_TEXT]);
+    return spans;
+  }
+
+  // Finds what release 0.1.x hid: its registered spellings with the longest first, then its patterns, each in what the earlier ones left.
+  private legacyPlaces(value: string): Place[] {
+    const places: Place[] = [];
+    let masked = value;
+    for (const form of [...this.legacySecrets].sort((a, b) => b.length - a.length)) {
+      const found: Place[] = [];
+      for (let at = masked.indexOf(form); at !== -1; at = masked.indexOf(form, at + form.length)) found.push([at, at + form.length]);
+      for (const place of found) places.push(place);
+      if (found.length) masked = mask(masked, found);
+    }
+    for (const find of LEGACY_PATTERNS) {
+      const found = find(masked);
+      for (const place of found) places.push(place);
+      masked = mask(masked, found);
+    }
+    return places;
   }
 
   value(value: unknown): unknown {
@@ -322,18 +397,15 @@ export class SecretRedactor {
     if (Array.isArray(value)) return value.map((child) => this.mark(child));
     if (value && typeof value === "object") return Object.fromEntries(Object.entries(value)
       .filter(([key]) => !this.legacy || !LEGACY_DROPPED_FIELD.test(key))
-      .map(([key, child]) => [this.text(key), this.markField(key, child)]));
+      // Field names follow every rule in a hosted run, because hiding a key can move text past an error's length cut into view.
+      .map(([key, child]) => [this.legacy ? this.markText(key) : this.text(key), this.markField(key, child)]));
     return value;
   }
 
   private markText(value: string, key?: string): string {
     const caller = this.caller(key, value);
     if (caller !== undefined) return caller;
-    // A value that is already only a placeholder, such as the API key, is printed the same with showSecrets on.
-    const keep = (prefix: string, found: string): string => `${prefix}${found === REDACTED ? found : HIDDEN_TEXT}`;
-    return redactPrivateKeys(this.text(value, HIDDEN_TEXT), HIDDEN_TEXT)
-      .replace(/(\bAccountKey=)([^;\s]+)/gi, (_match, prefix: string, found: string) => keep(prefix, found))
-      .replace(/([?&]sig=)([^&\s]+)/gi, (_match, prefix: string, found: string) => keep(prefix, found));
+    return replaceSpans(value, this.vendorSpans(value));
   }
 
   // A vendor secret field is hidden with the notice, unless showing secrets would print it the same.
@@ -357,7 +429,7 @@ export class SecretRedactor {
     if (typeof value === "string") return this.printText(value);
     if (Array.isArray(value)) return value.map((child) => this.print(child));
     if (value && typeof value === "object") return Object.fromEntries(Object.entries(value)
-      .map(([key, child]) => [this.text(key), typeof child === "string" ? this.printText(child, key) : this.print(child)]));
+      .map(([key, child]) => [this.printText(key), typeof child === "string" ? this.printText(child, key) : this.print(child)]));
     return value;
   }
 
