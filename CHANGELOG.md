@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.2.0](https://github.com/knowttl/hybrid-axi/compare/v0.1.6...v0.2.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* a profile without a writes setting, and the environment profile, can now preview and send every named write, api write and guarded download the key allows. Each setting refuses exactly this. HYBRID_AXI_READ_ONLY=1 refuses every named write, api write and guarded download. writes.allowWrites false refuses every named write and api write. A writes.operations list refuses every named write it does not name, and api writes unless it names "api-write", and it no longer limits guarded downloads. allowDownloads false refuses guarded downloads. To keep the old refusals, set writes.allowWrites false or a writes.operations list, set allowDownloads false, or set HYBRID_AXI_READ_ONLY=1. auth status and home report readOnly false for a profile without settings. An invalid HYBRID_AXI_READ_ONLY now also stops config path and setup. HYBRID_AXI_HOSTED=1 keeps the release rules exactly: named writes and guarded downloads need a file profile with writes.allowWrites true and the operation listed, environment profiles cannot write, api writes need a file profile, a writes setting needs both allowWrites and operations, help prints the release text, and output without a showSecrets setting prints as before. Only the write outcome text, the API key redaction and the invalid read-only switch differ in hosted runs: a write answered 5xx is reported and journaled as OUTCOME_UNKNOWN, a write answered 401 or 403 says it was refused and nothing changed, a failed re-read before sending says the write was not sent, the API key is also hidden in every spelling that one or two encoders make, such as percent escapes of any case, base64 text and \/, and inside a JWT, and an invalid HYBRID_AXI_READ_ONLY also stops config path and setup. Exit codes stay. Hosts that must keep the release behaviour set HYBRID_AXI_HOSTED=1 on every start path.
+
+### Features
+
+* add test:selective command with shared-file fallback ([#42](https://github.com/knowttl/hybrid-axi/issues/42)) ([c3ab162](https://github.com/knowttl/hybrid-axi/commit/c3ab1620a1ca1f62d1e10113596bc041fc8ffa9a))
+* let api get read any path under the API roots ([#51](https://github.com/knowttl/hybrid-axi/issues/51)) ([b88844d](https://github.com/knowttl/hybrid-axi/commit/b88844dbeb474e0538b46470ba2d15931689af21))
+* let the API key's permissions decide reads and writes, with optional restrictions and a secrets switch ([#53](https://github.com/knowttl/hybrid-axi/issues/53)) ([6d024a9](https://github.com/knowttl/hybrid-axi/commit/6d024a938f57af549c3a536dd85f53d1248505d9))
+
+
+### Bug Fixes
+
+* leave Codex config.toml untouched when installing hooks ([#52](https://github.com/knowttl/hybrid-axi/issues/52)) ([bf30a0b](https://github.com/knowttl/hybrid-axi/commit/bf30a0b37994cabc56900a6aab9608128462446a))
+* retired-gate guard flags the gate name after a dot ([#48](https://github.com/knowttl/hybrid-axi/issues/48)) ([6e3981d](https://github.com/knowttl/hybrid-axi/commit/6e3981dc1d719c7482c3de0a17772e1369dfde1b))
+
 ## [0.1.6](https://github.com/knowttl/hybrid-axi/compare/v0.1.5...v0.1.6) (2026-12-01)
 
 
