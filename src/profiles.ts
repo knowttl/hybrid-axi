@@ -11,22 +11,31 @@ const profileName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/);
 const envName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/);
 export type CredentialContext = PrivateFileOptions & { env?: NodeJS.ProcessEnv; home?: string };
 
-function schemas(platform: NodeJS.Platform) {
+function schemas(platform: NodeJS.Platform, hosted = false) {
   const secretRef = z.union([
     z.strictObject({ env: envName }),
     z.strictObject({ file: z.string().refine((path) => platform === "win32" ? /^[A-Za-z]:[\\/]/.test(path) : isAbsolute(path)) }),
   ]);
+  const operations = z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/));
   const profile = z.strictObject({
     origin: z.literal(ORIGIN).default(ORIGIN),
     apiKey: secretRef.default({ env: "HYBRID_AXI_API_KEY" }),
-    writes: z.strictObject({ allowWrites: z.boolean(), operations: z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/)) })
-      .default({ allowWrites: false, operations: [] }),
+    // A hosted run keeps the release 0.1.x rule that writes names both allowWrites and operations.
+    writes: hosted ? z.strictObject({ allowWrites: z.boolean(), operations }).optional()
+      : z.strictObject({ allowWrites: z.boolean().optional(), operations: operations.optional() }).optional(),
+    allowDownloads: z.boolean().optional(),
+    showSecrets: z.boolean().optional(),
   });
   return z.strictObject({ version: z.literal(1), defaultProfile: profileName.optional(), profiles: z.record(profileName, profile) })
-    .refine((config) => config.defaultProfile === undefined || Object.hasOwn(config.profiles, config.defaultProfile));
+    .refine((config) => config.defaultProfile === undefined || Object.hasOwn(config.profiles, config.defaultProfile))
+    // Release 0.1.x had no allowDownloads, so a hosted run refuses it like any unknown field.
+    .refine((config) => !hosted || Object.values(config.profiles).every((entry) => entry.allowDownloads === undefined));
 }
 export type Profile = z.infer<ReturnType<typeof schemas>>["profiles"][string];
 export type SelectedProfile = Profile & { name: string; source: "flag" | "env" | "env-profile" | "config-default" | "sole" };
+export type WriteKind = "named" | "download" | "api";
+export type WriteRefusal = { code: string; message: string; help: string[] };
+type AccessSettings = Pick<SelectedProfile, "source" | "allowDownloads"> & { writes?: { allowWrites?: boolean; operations?: readonly string[] } };
 
 export function credentialStore(options: CredentialContext = {}, redactor = new SecretRedactor()) {
   const env = options.env ?? process.env;
@@ -43,11 +52,47 @@ export function credentialStore(options: CredentialContext = {}, redactor = new 
     if (selected !== undefined) return (platform === "win32" ? win32.resolve : resolve)(selected);
     return (platform === "win32" ? win32.join : join)(toolDirectory("config", env, platform, home), "config.json");
   }
-  function readOnly(): boolean {
-    const value = env.HYBRID_AXI_READ_ONLY?.toLowerCase();
+  function flag(name: string): boolean {
+    const value = env[name]?.toLowerCase();
     if (value === undefined || value === "" || value === "0" || value === "false") return false;
     if (value === "1" || value === "true") return true;
-    return invalid("HYBRID_AXI_READ_ONLY must be 1, true, 0 or false");
+    return invalid(`${name} must be 1, true, 0 or false`);
+  }
+  const readOnly = (): boolean => flag("HYBRID_AXI_READ_ONLY");
+  // Artium sets HYBRID_AXI_HOSTED=1 on every start path. A hosted run keeps the opt-in rules of release 0.1.x.
+  const hosted = (): boolean => flag("HYBRID_AXI_HOSTED");
+  // Every command except help checks the switches first, so an invalid one is never read as off.
+  const checkSwitches = (): void => { for (const name of ["HYBRID_AXI_HOSTED", "HYBRID_AXI_READ_ONLY", "HYBRID_AXI_SHOW_SECRETS"]) flag(name); };
+  function showSecrets(profile: SelectedProfile): boolean {
+    return secretMode(profile) === "show";
+  }
+  // hide and show follow an explicit or default setting. legacy keeps a hosted run without a setting exactly as release 0.1.x printed it.
+  function secretMode(profile: SelectedProfile): "hide" | "show" | "legacy" {
+    const set = profile.source === "env-profile" ? (env.HYBRID_AXI_SHOW_SECRETS ?? "") !== "" : profile.showSecrets !== undefined;
+    if (!set) return hosted() ? "legacy" : "hide";
+    return (profile.source === "env-profile" ? flag("HYBRID_AXI_SHOW_SECRETS") : profile.showSecrets === true) ? "show" : "hide";
+  }
+  // The API key's permissions decide. Profile settings only restrict, and HYBRID_AXI_READ_ONLY always wins.
+  function writeRefusal(profile: AccessSettings, operation: string, kind: WriteKind): WriteRefusal | undefined {
+    const writes = profile.writes;
+    if (readOnly()) return { code: "WRITES_DISABLED", message: kind === "api" ? "HYBRID_AXI_READ_ONLY refuses API writes" : "Writes are disabled for the selected profile",
+      help: [] };
+    if (hosted()) {
+      if (profile.source === "env-profile") return { code: "WRITES_DISABLED", message: kind === "api"
+        ? "Environment profiles cannot send API writes; select a file profile" : "Writes are disabled for the selected profile", help: [] };
+      if (kind === "api") return undefined;
+      if (writes?.allowWrites !== true) return { code: "WRITES_DISABLED", message: "Writes are disabled for the selected profile", help: [] };
+      if (!writes.operations?.includes(operation)) return { code: "OPERATION_NOT_WRITABLE", message: "Operation is outside the configured write scope", help: [] };
+      return undefined;
+    }
+    if (kind === "download") return profile.allowDownloads === false ? { code: "DOWNLOADS_DISABLED", message: "Downloads are disabled for the selected profile",
+      help: ["allowDownloads is false on the selected profile. Remove it or set it to true"] } : undefined;
+    const name = kind === "api" ? "api-write" : operation;
+    if (writes?.allowWrites === false) return { code: "WRITES_DISABLED", message: "Writes are disabled for the selected profile",
+      help: ["writes.allowWrites is false on the selected profile. Remove it or set it to true"] };
+    if (writes?.operations && !writes.operations.includes(name)) return { code: "OPERATION_NOT_WRITABLE", message: "Operation is outside the configured write scope",
+      help: [`writes.operations restricts the selected profile. Add "${name}" to it or remove the list`] };
+    return undefined;
   }
   function load(explicit?: string) {
     const path = configPath(explicit);
@@ -68,7 +113,7 @@ export function credentialStore(options: CredentialContext = {}, redactor = new 
         if (ref && typeof ref === "object" && "env" in ref && typeof ref.env === "string") redactor.add(env[ref.env]);
       }
     }
-    const parsed = schemas(platform).safeParse(raw);
+    const parsed = schemas(platform, hosted()).safeParse(raw);
     if (!parsed.success) return invalid("Invalid configuration: check profile names, defaultProfile, unknown fields and apiKey env/file SecretRefs");
     return { path, config: parsed.data };
   }
@@ -79,8 +124,7 @@ export function credentialStore(options: CredentialContext = {}, redactor = new 
       if (!env.HYBRID_AXI_API_KEY?.trim() || (env.HYBRID_AXI_ORIGIN !== undefined && env.HYBRID_AXI_ORIGIN !== ORIGIN)) {
         return invalid("Incomplete or invalid HYBRID_AXI env profile; set API_KEY and use the allowed ORIGIN");
       }
-      return { origin: ORIGIN, apiKey: { env: "HYBRID_AXI_API_KEY" },
-        writes: { allowWrites: false, operations: [] }, name: "env", source: "env-profile" };
+      return { origin: ORIGIN, apiKey: { env: "HYBRID_AXI_API_KEY" }, name: "env", source: "env-profile" };
     }
     const names = Object.keys(config.profiles);
     const name = selected ?? config.defaultProfile ?? (names.length === 1 ? names[0] : undefined);
@@ -101,8 +145,11 @@ export function credentialStore(options: CredentialContext = {}, redactor = new 
     if (/[;=\s\p{Cc}]/u.test(value)) invalid("apiKey contains a header delimiter or control character");
     return { apiKey: value };
   }
-  function effectiveReadOnly(profile: Profile): boolean {
-    return readOnly() || !profile.writes.allowWrites || profile.writes.operations.length === 0;
+  // readOnly describes named writes: true when the profile can send none of them.
+  function effectiveReadOnly(profile: SelectedProfile): boolean {
+    if (readOnly()) return true;
+    if (hosted()) return profile.source === "env-profile" || profile.writes?.allowWrites !== true || !profile.writes.operations?.length;
+    return profile.writes?.allowWrites === false || profile.writes?.operations?.every((name) => name === "api-write") === true;
   }
   function status(explicit?: string, flag?: string) {
     readOnly();
@@ -118,5 +165,6 @@ export function credentialStore(options: CredentialContext = {}, redactor = new 
     return { profiles: Object.entries(loaded.config.profiles).map(([name, profile]) => ({ name, origin: profile.origin, default: name === loaded.config.defaultProfile })),
       count: Object.keys(loaded.config.profiles).length, config: loaded.path };
   }
-  return { configPath, statePath: () => toolDirectory("state", env, platform, home), readOnly, effectiveReadOnly, load, select, credentials, status, list, redactor };
+  return { configPath, statePath: () => toolDirectory("state", env, platform, home), readOnly, hosted, checkSwitches, showSecrets, secretMode, writeRefusal, effectiveReadOnly,
+    load, select, credentials, status, list, redactor };
 }

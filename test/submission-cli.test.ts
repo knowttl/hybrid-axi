@@ -247,8 +247,9 @@ test.each(["default", "forced"])("%s read-only policy denies a submission before
   });
 });
 
-test("api post sends the same submission the gated submit url command refuses for a profile without write scope", async () => {
+test("in a hosted run api post sends the same submission the gated submit url command refuses for a profile without write scope", async () => {
   configure(false);
+  env.HYBRID_AXI_HOSTED = "1";
   await withFake([{ status: 201, body: submitted }], async (fake) => {
     const gated = await invoke([...urlArgs, "--execute", "--confirm", "synthetic"], fake.fetch);
     expect(gated.output).toMatchObject({ error: { code: "WRITES_DISABLED" } });

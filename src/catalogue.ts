@@ -3,12 +3,12 @@ import type { OperationBinding } from "./transport-core.js";
 import { searchBindings, searchCatalogue } from "./search-catalogue.js";
 import type { MutationOperation } from "./writes-core.js";
 import { reportBindings, reportCatalogue } from "./report-catalogue.js";
-import { downloadBindings, downloadOperations } from "./download-catalogue.js";
+import { downloadBindings, downloadOperations, downloadWarnings } from "./download-catalogue.js";
 import { submissionBindings, submissionCatalogue, submissionMutations } from "./submission-catalogue.js";
 import { huntingBindings, huntingCatalogue, huntingMutations } from "./hunting-catalogue.js";
 
 export const DESCRIPTION = "Investigate Hybrid Analysis with bounded reads and guarded sandbox submissions; quick scans transmit supplied data without write gates";
-export const SETUP_GUIDANCE = "Run hybrid-axi setup for a read-only profile template; use environment/file apiKey SecretRefs";
+export const SETUP_GUIDANCE = "Run hybrid-axi setup for a profile template; use environment/file apiKey SecretRefs";
 
 export const mutationOperations: Readonly<Record<string, MutationOperation>> = Object.freeze({ ...downloadOperations, ...submissionMutations, ...huntingMutations });
 
@@ -55,7 +55,7 @@ export const catalogue = {
   },
   setup: {
     effect: "read",
-    description: "Show a read-only config template and SecretRef setup guidance without writing files",
+    description: "Show a config template and SecretRef setup guidance without writing files",
     flags: { "--help": "Show help; default false", "--config": "Config path; default HYBRID_AXI_CONFIG or platform config", "--profile": "Profile selector; template uses example" },
     examples: ["hybrid-axi setup", "hybrid-axi setup --config <path>"],
   },
@@ -82,6 +82,31 @@ export const catalogue = {
 export function suggestion(command: string, config?: string, profile?: string): string {
   const quote = (value: string) => `'${value.replaceAll("'", process.platform === "win32" ? "''" : "'\"'\"'")}'`;
   return `Run hybrid-axi ${command}${config === undefined ? "" : ` --config ${quote(config)}`}${profile === undefined ? "" : ` --profile ${quote(profile)}`}`;
+}
+
+// A hosted run keeps the rules of release 0.1.x, so its help keeps that release's text.
+const hostedDescriptions: Record<string, string> = {
+  setup: "Show a read-only config template and SecretRef setup guidance without writing files",
+  "submit file": "Preview a sandbox file submission; sending requires write policy, --execute and exact --confirm",
+  "submit url": "Preview a sandbox URL submission; sending requires write policy, --execute and exact --confirm",
+  "quick-scan submit": "Preview conversion of a quick scan into a sandbox analysis; requires write policy, --execute and exact --confirm",
+  "report file": `Save one artifact unchanged to a new private file, bounded at 250 MiB; bin, dropped-files and memory require write scope, --execute and exact --confirm. Memory and legacy report formats use the deprecated generic route. ${downloadWarnings.join(" ")}`,
+  "api get": "JSON GET of any path under /api/v2, or /api/labs with --labs. The key's level decides the answer. Shows every field except credential-named ones, in any reviewed read too. Refuses downloads, refreshes and consuming matches in every spelling",
+  ...Object.fromEntries(["post", "put", "patch", "delete"].map((verb) => [`api ${verb}`,
+    `Send one ${verb.toUpperCase()} to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed`])),
+};
+
+// Top-level help and one command's help, with the hosted descriptions.
+export function hostedHelp(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const shown = value as Record<string, unknown>;
+  if (typeof shown.command === "string" && typeof shown.description === "string") {
+    return { ...shown, description: hostedDescriptions[shown.command] ?? shown.description };
+  }
+  if (shown.description === DESCRIPTION && shown.commands && typeof shown.commands === "object") {
+    return { ...shown, commands: Object.fromEntries(Object.entries(shown.commands).map(([name, text]) => [name, hostedDescriptions[name] ?? text])) };
+  }
+  return value;
 }
 
 export function help() {

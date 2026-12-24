@@ -29,12 +29,47 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for implementation conventions and off
 
 ## Profile write policy
 
-File profiles default to read-only for named write commands.
-The `readOnly` field in `home` and `auth status` reports that named write policy.
-With a file profile, `api` passthrough writes remain open when `HYBRID_AXI_READ_ONLY` is unset, empty, `0` or `false`, even if `readOnly` is `true`.
-`HYBRID_AXI_READ_ONLY=1` or `true` overrides file allowances and refuses both named and passthrough writes.
-A complete environment profile cannot send named or passthrough writes.
-Unknown nonempty boolean values fail closed.
+The API key's permissions decide reads and writes, and every profile setting below only restricts them.
+A profile without settings, and the environment profile, can send every named write, passthrough write and guarded download the key allows.
+`writes.allowWrites: false` refuses every named and passthrough write, including previews of named writes.
+A `writes.operations` list, including an empty one, allows only the operation names it holds, and passthrough writes use `api-write`.
+`allowWrites: true` without a list allows every write.
+`allowDownloads: false` refuses the guarded downloads, which only read but save possible live malware.
+`HYBRID_AXI_READ_ONLY=1` or `true` always wins and refuses named writes, passthrough writes and guarded downloads.
+The `readOnly` field in `home` and `auth status` reports whether the profile can send no named write.
+Preview, `--execute`, the exact `--confirm` value and the private journal stay required for named writes and guarded downloads.
+An unknown nonempty value of `HYBRID_AXI_READ_ONLY`, `HYBRID_AXI_SHOW_SECRETS` or `HYBRID_AXI_HOSTED` stops every command, also `config path`, `profile list`, `auth status`, `setup` and `home`.
+Only help and the version still answer: `--help`, `<command> --help`, `-v`, `-V` and `--version`.
+
+### Hosted runs
+
+A host that sets `HYBRID_AXI_HOSTED=1` keeps the earlier opt-in rules.
+Named writes and guarded downloads then need a file profile with `writes.allowWrites: true` and the operation name in `writes.operations`, environment profiles cannot write, and passthrough writes need a file profile.
+A `writes` setting must then name both `allowWrites` and `operations`, as in release 0.1.x, and help prints the text of that release.
+
+### Vendor secrets
+
+Values that Hybrid Analysis returns under a credential-like field, such as `password` or `token`, and private keys or tokens inside text are replaced by `***redacted***`.
+When the printed output holds such a value, its help says once how to show it.
+A field left out by `--fields` or the row limit does not count.
+In a hosted run (`HYBRID_AXI_HOSTED=1`) without a `showSecrets` setting, values are hidden as in release 0.1.x and no notice is added.
+An explicit `false` hides with the notice, and `true` shows the values, also in a hosted run.
+Set `"showSecrets": true` on a file profile, or `HYBRID_AXI_SHOW_SECRETS=true` for the environment profile, to show them in reads, in executed write results and in passthrough write results.
+There is no CLI flag for it.
+The API key, the `key/current` fields, write previews, errors and the journal stay redacted.
+The API key is also hidden in every spelling that one or two of these encoders make: JSON escapes with a slash also written as `\/`, percent-encoding, and base64 or base64url, also inside longer base64 text.
+Percent escapes match in any letter case, except that escapes in mixed case are not found under a second encoder.
+Base64 applied twice, and three or more encoders in a row, are not searched.
+The `key/current` fields are replaced by `***redacted***` without a notice, because showing secrets prints them the same way.
+A value under such a field that is only `***redacted***` or the API key adds no notice, because showing secrets would print it the same way.
+
+Your own secret inputs, such as `--document-password` or a credential-named field in a raw write `--body` or `--form`, are not secrets of the tool and follow a narrower rule.
+An answer value is replaced by `***redacted***`, without a notice and also with `showSecrets: true`, when it stands under a credential-named field and holds such an input.
+Field names are never changed, and the input is not searched for in other text, so with the password `infected` a verdict, path or URL that says `infected` stays readable.
+The only text searched is the error message Hybrid Analysis returns for that same write, where the input is replaced as a whole word.
+Encoded spellings of an input, such as base64 or JSON escapes, are not searched.
+An input shorter than 8 characters stays readable in that message.
+A hosted run without a `showSecrets` setting prints these inputs as release 0.1.x did.
 
 ## Environment overrides
 

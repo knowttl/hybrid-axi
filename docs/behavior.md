@@ -134,7 +134,7 @@ Identity changes are also retained under the [private journal contract](design.m
 For create and update, a supplied `identifier` is trimmed and must contain 1-25 characters; longer identifiers fail locally with `VALIDATION_ERROR` before preview or any HTTP request.
 `--body-file -` reads JSON from stdin, bounded to 1 MiB like regular body files.
 `hunting yara delete <id>` deletes the exact rule and accepts an empty 204 success.
-Every change previews first and requires enabled write scope, `--execute` and the exact preview confirmation, binding the profile, target and complete request digest.
+Every change previews first and requires a profile that does not refuse it, `--execute` and the exact preview confirmation, binding the profile, target and complete request digest.
 Update and delete previews read the current rule; execution reads it again and checks for changes before sending the mutation.
 
 `hunting matches` is a guarded consuming GET, with `--items-count` default 100 (range 1-1000) and optional RFC3339 `--search-after`.
@@ -151,7 +151,8 @@ Use a job ID or `sha256:environmentId`.
 Container summary responses with HTTP 410 remain errors and point to `report children <id>`.
 `report batch <id>... --limit <1-20>` reads summaries for 1-20 explicitly supplied job IDs or `sha256:environmentId` selectors.
 Both `report batch` and `report wait` reject bare MD5/SHA1/SHA256/SHA512 hashes because they can identify multiple reports; use hash lookup results to select known report IDs explicitly.
-The required limit bounds how many summaries are requested; every supplied ID appears with its summary or an error, including IDs beyond that limit.
+The required limit bounds how many summaries are requested.
+Every supplied ID appears in the output, and an ID beyond that limit carries a `LIMIT_EXCEEDED` error without a request.
 Per-item failures do not discard successful summaries, and shared request, deadline or JSON budget exhaustion leaves the remaining IDs explicitly skipped.
 A partial batch exits 1 with `complete: false`.
 
@@ -204,10 +205,11 @@ A 401, 403, 404 or other refusal is reported with its status and exit 1, never a
 A path that matches a reviewed read with a valid query keeps that read's decoder, row window and `--limit`.
 The hash overview, the Labs overview, the hash search and query results are the exception: they print the whole answer as `result` with every field, and refuse `--limit`, because their named commands already give the row window.
 Any other path is sent with its query exactly as written.
-Every returned field is shown, except values whose field name marks them as a credential (for example `api_key`, `password`, `token` or `client_secret`), which stay redacted. The key itself is redacted everywhere.
+Every returned field is shown, except values whose field name marks them as a credential (for example `api_key`, `password`, `token` or `client_secret`), which stay redacted unless the file profile sets `showSecrets: true` or the environment profile sets `HYBRID_AXI_SHOW_SECRETS=true`.
+The key itself is redacted everywhere, and the `key/current` route never prints its `key`, `api_key` or `user` fields.
 A binary or non-JSON body fails as `MALFORMED_RESPONSE` and is never printed.
 Full URLs, encoded or traversing paths, paths with a semicolon, sample, dropped-file, memory and report artifact downloads (including the generic `/file/{type}` route), refreshes and consuming matches are refused, including paths below them.
-Downloads keep their own commands and opt-in, and consuming matches keep `hunting matches`.
+Downloads keep their own commands and confirmation, and consuming matches keep `hunting matches`.
 Raw reads cannot supply headers, credentials, origins or larger budgets.
 
 ## API passthrough writes
@@ -225,5 +227,5 @@ Choose the format the endpoint expects. The pinned stable API uses form fields f
 The two body flags are mutually exclusive, and invalid JSON fails before credentials are resolved.
 Form numbers must be finite and form integers must be within JavaScript's safe integer range.
 Output includes the method, path without its query, HTTP status and redacted JSON result. An empty response body or HTTP 204 returns `result: null`.
-Forced read-only and environment-only profiles refuse these writes with `WRITES_DISABLED` before credentials are resolved. See [profile write policy](configuration.md#profile-write-policy) and [passthrough safety](safety.md#api-passthrough-writes).
+Forced read-only, `writes.allowWrites: false` and a `writes.operations` list without `api-write` refuse these writes before credentials are resolved. See [profile write policy](configuration.md#profile-write-policy) and [passthrough safety](safety.md#api-passthrough-writes).
 Passthrough writes share the transport origin, TLS, redirect, byte, request and deadline bounds, and are never retried or replayed.

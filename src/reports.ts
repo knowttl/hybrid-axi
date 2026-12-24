@@ -6,7 +6,7 @@ import { TransportError, type PassthroughWrite, type RequestOptions, type Transp
 import { searchCommand } from "./search.js";
 import { guardedArtifacts } from "./download-catalogue.js";
 import { waitForResult } from "./bounded-wait.js";
-import { redactCredentialFields } from "./redact.js";
+import { cut, printedLength, redactCredentialFields } from "./redact.js";
 
 // Raw GETs that are not plain reads: artifact and malware downloads keep their
 // guarded commands and opt-in, a refresh starts a new analysis, and the
@@ -22,6 +22,16 @@ const rawGetRefusals: readonly { template: string; message: string; help: string
     help: "No hybrid-axi command sends a refresh yet" },
 ];
 
+// Removes every trailing .json, dot and comma in one pass from the end.
+function withoutSuffixes(part: string): string {
+  let end = part.length;
+  for (;;) {
+    if (part.endsWith(".json", end)) end -= 5;
+    else if (part[end - 1] === "." || part[end - 1] === ",") end--;
+    else return part.slice(0, end);
+  }
+}
+
 // The one canonical form of a raw path. The refusal list and the reviewed
 // operation lookup compare only this form, and the request keeps the
 // caller's spelling. A path that has no single canonical form is refused.
@@ -32,7 +42,15 @@ export function canonicalApiPath(pathname: string): string {
       "API paths cannot contain empty, . or .. segments, percent-encoding, semicolons, backslashes or control characters",
     ]);
   }
-  return pathname.toLowerCase();
+  // Spellings the vendor may route alike: letter case, a trailing dot or comma, a .json suffix and zero-padded numbers.
+  const segments = pathname.toLowerCase().slice(1).split("/")
+    .map((part) => withoutSuffixes(part).replace(/^0+(?=\d)/, ""));
+  if (segments.some((part) => part === "")) {
+    throw new AxiError("Use a relative reviewed API path without encoding or traversal", "VALIDATION_ERROR", [
+      "API path segments cannot consist only of dots or commas",
+    ]);
+  }
+  return `/${segments.join("/")}`;
 }
 
 const rootless = (route: string): string[] => route.replace(/^\/api\/(?:v2|labs)(?=\/|$)/, "").split("/");
@@ -178,7 +196,12 @@ function passthroughWrite(command: string, path: string, queryText: string | und
   return usage("--form must be a JSON object of strings, finite numbers with safe integers, booleans or arrays of those values");
 }
 
-export async function reportCommand(parsed: NonNullable<ReturnType<typeof parseReport>>, transport: Transport): Promise<Record<string, unknown>> {
+// Answers from these routes carry the API key in a bare `key` field, also with a suffix such as key/current/x or a repeated API root.
+const OWN_KEY_ROUTE = /^(?:\/api\/(?:v2|labs))+\/key[^/]*(?:\/|$)/;
+export const isOwnKeyRoute = (path: string): boolean => OWN_KEY_ROUTE.test(canonicalApiPath(path));
+
+export async function reportCommand(parsed: NonNullable<ReturnType<typeof parseReport>>, transport: Transport,
+  secrets: { show: boolean; legacy?: boolean } = { show: false }): Promise<Record<string, unknown>> {
   if (parsed.help) return parsed.help;
   const { command, flags, positional, operation, request, output } = parsed;
   const next = (suffix: string) => `${suggestion(command, flags["--config"], flags["--profile"])}${positional[0] ? ` '${positional[0].replaceAll("'", "'\"'\"'")}'` : ""}${flags["--labs"] ? " --labs" : ""}${flags["--filename"] ? ` --filename '${flags["--filename"].replaceAll("'", "'\"'\"'")}'` : ""}${flags["--page"] ? ` --page ${flags["--page"]}` : ""}${suffix}`;
@@ -217,8 +240,11 @@ export async function reportCommand(parsed: NonNullable<ReturnType<typeof parseR
       if (!transport.read) throw new TransportError({ code: "OPERATION_BLOCKED", message: "This transport cannot send raw reads", operation: command });
       response = await transport.read(parsed.rawRead.path, parsed.rawRead.query);
     } else response = waiting ? { body: waiting.value } : await transport.request(operation!, request);
-    if (command === "api get") response = { ...response, body: redactCredentialFields(response.body,
-      operation === "key.current" || /^\/api\/(?:v2|labs)\/key\/current$/i.test(parsed.rawRead?.path ?? "")) };
+    if (command === "api get") {
+      const keyRoute = operation === "key.current" || (parsed.rawRead !== undefined && (secrets.legacy
+        ? /^\/api\/(?:v2|labs)\/key\/current$/i.test(parsed.rawRead.path) : isOwnKeyRoute(parsed.rawRead.path)));
+      response = { ...response, body: keyRoute || !secrets.show ? redactCredentialFields(response.body, keyRoute) : response.body };
+    }
   }
   catch (error) {
     if (operation === "report show" && error instanceof TransportError && error.error.status === 410) {
@@ -235,9 +261,10 @@ export async function reportCommand(parsed: NonNullable<ReturnType<typeof parseR
   const truncation: { path: string; returned: number; total: number }[] = [];
   function trim(value: unknown, path = "result"): unknown {
     if (flags["--full"]) return value;
-    if (typeof value === "string" && value.length > 1000) {
-      truncation.push({ path, returned: 1000, total: value.length });
-      return `${value.slice(0, 1000)}\n... (truncated, ${value.length} chars total)`;
+    if (typeof value === "string" && printedLength(value) > 1000) {
+      const kept = cut(value, 1000);
+      truncation.push({ path, returned: printedLength(kept), total: printedLength(value) });
+      return `${kept}\n... (truncated, ${printedLength(value)} chars total)`;
     }
     if (Array.isArray(value)) {
       if (value.length > 100) truncation.push({ path, returned: 100, total: value.length });

@@ -38,13 +38,13 @@ export const urlScanTypes = [...fileScanTypes, "lookup_cleandns", "lookup_bforea
 const scanFlags = { "--comment": "Optional comment; default omitted", "--submit-name": "Optional submission name; default omitted" };
 const warning = "The sample and its report can become visible to the community.";
 export const submissionCatalogue: Record<string, { operation: string; effect: "read" | "write"; description: string; flags: Record<string, string>; examples: string[] }> = {
-  "submit file": { operation: "submitFile", effect: "write", description: "Preview a sandbox file submission; sending requires write policy, --execute and exact --confirm",
+  "submit file": { operation: "submitFile", effect: "write", description: "Preview a sandbox file submission; sending needs --execute and exact --confirm, and profile settings can refuse it",
     flags: { ...common, ...write, ...sandboxFlags, "--file": "Required regular file, at most 250 MiB; confirmation binds its SHA256 and size" }, examples: ["hybrid-axi submit file --file sample.bin --environment-id 160", "hybrid-axi submit file --help"] },
-  "submit url": { operation: "submitUrl", effect: "write", description: "Preview a sandbox URL submission; sending requires write policy, --execute and exact --confirm",
+  "submit url": { operation: "submitUrl", effect: "write", description: "Preview a sandbox URL submission; sending needs --execute and exact --confirm, and profile settings can refuse it",
     flags: { ...common, ...write, ...sandboxFlags, "--url": "Required exact HTTP(S) URL without embedded credentials" }, examples: ["hybrid-axi submit url --url https://example.com/sample --environment-id 160", "hybrid-axi submit url --help"] },
   "submit dropped-file": { operation: "submitDroppedFile", effect: "write", description: "Preview analysis of an exact dropped SHA256 from a report; the API accepts no environment override",
     flags: { ...common, ...write, "--id": "Required source job ID or sha256:environmentId", "--file-hash": "Required dropped-file SHA256" }, examples: ["hybrid-axi submit dropped-file --id <report-id> --file-hash <sha256>", "hybrid-axi submit dropped-file --help"] },
-  "quick-scan submit": { operation: "convertQuickScan", effect: "write", description: "Preview conversion of a quick scan into a sandbox analysis; requires write policy, --execute and exact --confirm",
+  "quick-scan submit": { operation: "convertQuickScan", effect: "write", description: "Preview conversion of a quick scan into a sandbox analysis; sending needs --execute and exact --confirm, and profile settings can refuse it",
     flags: { ...common, ...write, ...sandboxFlags }, examples: ["hybrid-axi quick-scan submit <id> --environment-id 160", "hybrid-axi quick-scan submit --help"] },
   "quick-scan file": { operation: "quickScanFile", effect: "read", description: "Read exception: sends the sample to Hybrid Analysis without a write gate; never automatically replays",
     flags: { ...common, ...views, ...scanFlags, "--file": "Required regular file, at most 250 MiB", "--scan-type": `Required: ${fileScanTypes.join(", ")}` }, examples: ["hybrid-axi quick-scan file --file sample.bin --scan-type all_lookup", "hybrid-axi quick-scan file --help"] },

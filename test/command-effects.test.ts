@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { catalogue } from "../src/catalogue.js";
-import { commandEffect, commandEffectsDocument } from "../src/command-effects.js";
+import { commandEffect, commandEffectsDocument, RAW_METHODS } from "../src/command-effects.js";
 
 test("publishes the current command-effects.json", () => {
   expect(readFileSync(new URL("../command-effects.json", import.meta.url), "utf8")).toBe(commandEffectsDocument());
@@ -21,4 +21,11 @@ test("labels quick scans read and records that they send data by the owner's dec
 
 test.each([["report file", "write"], ["hunting matches", "write"], ["api get", "read"], ["setup hooks", "local"], ["home", "read"]])("labels %s as %s", (command, effect) => {
   expect(commandEffect(command)).toBe(effect);
+});
+
+test("labels exactly the methods the api commands send, and the document defaults unknown to write", () => {
+  const methods = Object.keys(catalogue).filter((name) => name.startsWith("api ")).map((name) => name.slice(4).toUpperCase()).sort();
+  expect(Object.keys(RAW_METHODS).sort()).toEqual(methods);
+  for (const method of methods) expect(RAW_METHODS[method]).toBe(commandEffect(`api ${method.toLowerCase()}`));
+  expect(JSON.parse(commandEffectsDocument())).toMatchObject({ unknown: "write", rawMethods: RAW_METHODS });
 });

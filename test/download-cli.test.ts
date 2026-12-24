@@ -101,12 +101,25 @@ test.each(["id", "type", "output", "missing"])("changed %s confirmation cannot s
   expect(existsSync(log())).toBe(false);
 });
 
-test.each(["default", "forced", "scope"])("%s read-only policy blocks even preview", async (policy) => {
-  if (policy === "default") configure(false);
-  if (policy === "forced") env.HYBRID_AXI_READ_ONLY = "true";
-  if (policy === "scope") configure(true, []);
+test.each([
+  { policy: "a hosted profile without writes", hosted: true, set: () => configure(false), code: "WRITES_DISABLED" },
+  { policy: "forced read-only", hosted: false, set: () => { env.HYBRID_AXI_READ_ONLY = "true"; }, code: "WRITES_DISABLED" },
+  { policy: "a hosted empty list", hosted: true, set: () => configure(true, []), code: "OPERATION_NOT_WRITABLE" },
+  { policy: "allowDownloads false", hosted: false, set: () => writeFileSync(join(directory, "config.json"), JSON.stringify({ version: 1, profiles: { example: {
+    apiKey: { env: "SYNTHETIC_KEY" }, allowDownloads: false } } }), { mode: 0o600 }), code: "DOWNLOADS_DISABLED" },
+])("$policy blocks even preview", async ({ hosted, set, code }) => {
+  set();
+  if (hosted) env.HYBRID_AXI_HOSTED = "1";
   const result = await cli(args());
-  expect(result.body).toMatchObject({ error: { code: policy === "scope" ? "OPERATION_NOT_WRITABLE" : "WRITES_DISABLED" } });
+  expect(result.body).toMatchObject({ error: { code } });
+  expect(upstream.requests).toHaveLength(0);
+});
+
+test.each([[false, []], [true, []], [false, ["submitUrl"]]] as const)("a download only reads, so writes.allowWrites %s with list %j still previews it", async (allowWrites, operations) => {
+  configure(allowWrites, [...operations]);
+  const result = await cli(args());
+  expect(result.code).toBe(0);
+  expect(result.body).toMatchObject({ kind: "dry-run", preview: { operation: "report-download-bin" } });
   expect(upstream.requests).toHaveLength(0);
 });
 

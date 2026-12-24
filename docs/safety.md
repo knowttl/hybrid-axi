@@ -3,11 +3,11 @@
 ## Write gates
 
 Guarded downloads, sandbox submissions, YARA changes and consuming hunting matches use the shared coordinator.
-Enable only the needed operation names in a file profile's `writes.operations` and set `writes.allowWrites` to `true`.
+The API key's permissions decide, and a profile can restrict writes with `writes.allowWrites: false` or a `writes.operations` list of the names below.
 The download names are `hash-download-bin`, `report-download-bin`, `report-download-dropped-files` and `report-download-memory`.
 The submission names are `submitFile`, `submitUrl`, `submitDroppedFile` and `convertQuickScan`.
 The hunting names are `yaraCreate`, `yaraUpdate`, `yaraDelete` and `huntingMatches`.
-Environment profiles cannot enable writes, and forced read-only overrides file allowances.
+Guarded downloads follow `allowDownloads` instead, and forced read-only refuses all of them.
 Run the download without `--execute` to preview the exact profile, ID, type, destination and confirmation string without an HTTP request.
 Then repeat it with `--execute --confirm '<exact preview confirmation>'` to send once after the private journal reserves the intent.
 `--dry-run` explicitly selects preview and cannot accompany `--execute`.
@@ -16,8 +16,8 @@ See [guarded writes and artifact handling](design.md#guarded-writes-and-artifact
 
 ## API passthrough writes
 
-[API passthrough writes](behavior.md#api-passthrough-writes) require no write scope, preview, confirmation, approval hook or journal.
-See [profile write policy](configuration.md#profile-write-policy) for the file profile requirement and forced read-only settings.
+[API passthrough writes](behavior.md#api-passthrough-writes) require no preview, confirmation, approval hook or journal.
+See [profile write policy](configuration.md#profile-write-policy) for the `api-write` restriction and forced read-only settings.
 
 ## Operation matrix
 
@@ -28,7 +28,7 @@ See [profile write policy](configuration.md#profile-write-policy) for the file p
 | YARA rules | `yaraCreate`, `yaraUpdate`, `yaraDelete` | Exact rule/body; update/delete read current state again before sending |
 | Consuming matches | `huntingMatches` | Account-wide across all rules; returned entries irreversibly marked delivered |
 
-Preview also requires the operation's configured write scope.
+Preview is refused too when the profile's setting refuses the operation.
 YARA update/delete previews read current rule state; download and consuming-match previews make no HTTP request.
 There is no environment allow-write gate.
 
@@ -36,7 +36,7 @@ There is no environment allow-write gate.
 
 Quick-scan file and URL reads transmit the supplied sample or URL even under read-only policy.
 They are never automatically replayed.
-Normal report artifacts are reads; `bin`, `dropped-files` and `memory` require the write gates above.
+Normal report artifacts are reads, and `bin`, `dropped-files` and `memory` are guarded downloads with the preview and confirmation above.
 Downloads may contain executable malware.
 Save only; do not extract or execute.
 Upstream gzip/ZIP delivery does not guarantee password protection; bytes are saved unchanged.

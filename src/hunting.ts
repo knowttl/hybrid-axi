@@ -2,6 +2,7 @@ import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { AxiError } from "axi-sdk-js";
 import { huntingCatalogue, matchesQuery, yaraCreate, yaraUpdate } from "./hunting-catalogue.js";
 import type { Transport } from "./transport-core.js";
+import { cut, printedLength } from "./redact.js";
 
 function bodyFile(path: string): unknown {
   let fd: number | undefined;
@@ -97,7 +98,7 @@ export function huntingView(value: unknown, flags: Record<string, string>, match
   let truncated = false;
   function trim(value: unknown): unknown {
     if (flags["--full"]) return value;
-    if (typeof value === "string" && value.length > 1000) { truncated = true; return `${value.slice(0, 1000)}\n... (truncated, ${value.length} chars total)`; }
+    if (typeof value === "string" && printedLength(value) > 1000) { truncated = true; return `${cut(value, 1000)}\n... (truncated, ${printedLength(value)} chars total)`; }
     if (Array.isArray(value)) return value.map(trim);
     if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, trim(child)]));
     return value;
