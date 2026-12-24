@@ -39,7 +39,7 @@ A `writes.operations` list, including an empty one, allows only the operation na
 The `readOnly` field in `home` and `auth status` reports whether the profile can send no named write.
 Preview, `--execute`, the exact `--confirm` value and the private journal stay required for named writes and guarded downloads.
 An unknown nonempty value of `HYBRID_AXI_READ_ONLY`, `HYBRID_AXI_SHOW_SECRETS` or `HYBRID_AXI_HOSTED` stops every command, also `config path`, `profile list`, `auth status`, `setup` and `home`.
-Only `--help` and `--version` still answer.
+Only help and the version still answer: `--help`, `<command> --help`, `-v`, `-V` and `--version`.
 
 ### Hosted runs
 
@@ -57,6 +57,9 @@ An explicit `false` hides with the notice, and `true` shows the values, also in 
 Set `"showSecrets": true` on a file profile, or `HYBRID_AXI_SHOW_SECRETS=true` for the environment profile, to show them in reads, in executed write results and in passthrough write results.
 There is no CLI flag for it.
 The API key, the `key/current` fields, write previews, errors and the journal stay redacted.
+The API key is also hidden in every spelling that one or two of these encoders make: JSON escapes with a slash also written as `\/`, percent-encoding, and base64 or base64url, also inside longer base64 text.
+Base64 applied twice, and three or more encoders in a row, are not searched.
+The `key/current` fields are replaced by `***redacted***` without a notice, because showing secrets prints them the same way.
 A value under such a field that is only `***redacted***` or the API key adds no notice, because showing secrets would print it the same way.
 
 Your own secret inputs, such as `--document-password` or a credential-named field in a raw write `--body` or `--form`, are not secrets of the tool and follow a narrower rule.

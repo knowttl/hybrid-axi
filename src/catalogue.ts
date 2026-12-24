@@ -87,6 +87,9 @@ export function suggestion(command: string, config?: string, profile?: string): 
 // A hosted run keeps the rules of release 0.1.x, so its help keeps that release's text.
 const hostedDescriptions: Record<string, string> = {
   setup: "Show a read-only config template and SecretRef setup guidance without writing files",
+  "submit file": "Preview a sandbox file submission; sending requires write policy, --execute and exact --confirm",
+  "submit url": "Preview a sandbox URL submission; sending requires write policy, --execute and exact --confirm",
+  "quick-scan submit": "Preview conversion of a quick scan into a sandbox analysis; requires write policy, --execute and exact --confirm",
   "report file": `Save one artifact unchanged to a new private file, bounded at 250 MiB; bin, dropped-files and memory require write scope, --execute and exact --confirm. Memory and legacy report formats use the deprecated generic route. ${downloadWarnings.join(" ")}`,
   "api get": "JSON GET of any path under /api/v2, or /api/labs with --labs. The key's level decides the answer. Shows every field except credential-named ones, in any reviewed read too. Refuses downloads, refreshes and consuming matches in every spelling",
   ...Object.fromEntries(["post", "put", "patch", "delete"].map((verb) => [`api ${verb}`,

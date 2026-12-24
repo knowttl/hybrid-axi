@@ -147,6 +147,69 @@ test("one pass marks a JWT without the key as hidden and a JWT with the key as t
   expect(redactor.mark(`${own} ${vendor}`)).toBe(`***redacted*** ${HIDDEN_TEXT}`);
 });
 
+test("a JWT that only overlaps a key span is hidden whole with it", () => {
+  const redactor = new SecretRedactor();
+  redactor.add("pre-eyJhbGci");
+  expect(redactor.text("a pre-eyJhbGci.payload123.sig456 b")).toBe("a ***redacted*** b");
+  const tail = new SecretRedactor();
+  tail.add("sig456-tail-key");
+  expect(tail.text("a eyJhbGci.payload123.sig456-tail-key b")).toBe("a ***redacted*** b");
+});
+
+test("many JWTs that carry the key take linear time", () => {
+  const redactor = new SecretRedactor();
+  redactor.add("synthetic-jwt-key-1234");
+  const text = Array.from({ length: 32_000 }, () => "eyJhbGci.synthetic-jwt-key-1234.c2ln").join(" ");
+  const best = (run: () => unknown) => {
+    let fastest = Infinity;
+    for (let round = 0; round < 5; round++) {
+      const started = performance.now();
+      run();
+      fastest = Math.min(fastest, performance.now() - started);
+    }
+    return fastest;
+  };
+  // The unit is the linear token pass over the same text, so machine load cancels out.
+  // One sweep takes about two such passes, and checking every key span against every token took about fifty.
+  const unit = best(() => redactJwts(text));
+  expect(redactor.text(text)).not.toContain("eyJ");
+  expect(best(() => redactor.text(text))).toBeLessThan(10 * unit);
+}, 60_000);
+
+// An independent list of the encoders the key may pass through, applied once or twice. Base64 twice is left out.
+const escapes = (text: string) => {
+  const json = JSON.stringify(text).slice(1, -1);
+  return [json, text.split("/").join("\\/"), json.split("/").join("\\/")];
+};
+const percent = (text: string) => [encodeURIComponent(text)];
+const base64 = (text: string) => {
+  const exact = Buffer.from(text, "utf8").toString("base64").replace(/=+$/, "");
+  return [exact, exact.replace(/\+/g, "-").replace(/\//g, "_")];
+};
+const encoders = { escapes, percent, base64 };
+
+test("random keys are hidden in every spelling that one or two encoders make", () => {
+  const failures: string[] = [];
+  for (let round = 0; round < 40; round++) {
+    const key = `syn${Array.from({ length: 8 + random(12) }, () => pick([..."aZ9/\"\\+=%~&?é-_"])).join("")}`;
+    const redactor = new SecretRedactor();
+    redactor.add(key);
+    for (const [firstName, first] of Object.entries(encoders)) {
+      for (const once of first(key)) {
+        const spellings = [once];
+        for (const [secondName, second] of Object.entries(encoders)) {
+          if (firstName !== "base64" || secondName !== "base64") spellings.push(...second(once));
+        }
+        for (const spelling of spellings) {
+          const output = redactor.text(`x ${spelling} y`);
+          if (output !== "x ***redacted*** y") failures.push(`${JSON.stringify([key, firstName, spelling])} ${output}`);
+        }
+      }
+    }
+  }
+  expect(failures.slice(0, 5)).toEqual([]);
+}, 60_000);
+
 // Two keys where one starts, ends or contains the other, checked against a simple reference.
 let seed = 20261224;
 const random = (limit: number): number => {

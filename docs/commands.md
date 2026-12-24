@@ -53,7 +53,7 @@ Gzip/ZIP delivery does not guarantee password protection.
 | `hybrid-axi quick-scan file` | read | Read exception: sends the sample to Hybrid Analysis without a write gate; never automatically replays |
 | `hybrid-axi quick-scan scanners` | read | Read available quick-scan services and supported scan types |
 | `hybrid-axi quick-scan show` | read | Read a known quick-scan result and finished status without sending the sample again |
-| `hybrid-axi quick-scan submit` | write | Preview conversion of a quick scan into a sandbox analysis; requires write policy, --execute and exact --confirm |
+| `hybrid-axi quick-scan submit` | write | Preview conversion of a quick scan into a sandbox analysis; sending needs --execute and exact --confirm, and profile settings can refuse it |
 | `hybrid-axi quick-scan url` | read | Read exception: sends the URL to Hybrid Analysis without a write gate; never automatically replays |
 | `hybrid-axi quick-scan wait` | read | Wait for a known quick scan to finish without sending any sample or URL; returns the last result and an incomplete reason on exhaustion |
 | `hybrid-axi quota` | read | Read key level, submission quota and observed limit headers with two bounded requests and no retries |
@@ -73,8 +73,8 @@ Gzip/ZIP delivery does not guarantee password protection.
 | `hybrid-axi setup` | read | Show a config template and SecretRef setup guidance without writing files |
 | `hybrid-axi setup hooks` | write | Explicitly install or repair local-only Claude Code, Codex and OpenCode session integrations; no API calls |
 | `hybrid-axi submit dropped-file` | write | Preview analysis of an exact dropped SHA256 from a report; the API accepts no environment override |
-| `hybrid-axi submit file` | write | Preview a sandbox file submission; sending requires write policy, --execute and exact --confirm |
-| `hybrid-axi submit url` | write | Preview a sandbox URL submission; sending requires write policy, --execute and exact --confirm |
+| `hybrid-axi submit file` | write | Preview a sandbox file submission; sending needs --execute and exact --confirm, and profile settings can refuse it |
+| `hybrid-axi submit url` | write | Preview a sandbox URL submission; sending needs --execute and exact --confirm, and profile settings can refuse it |
 | `hybrid-axi system action-scripts` | read | List available action scripts |
 | `hybrid-axi system configuration` | read | Read documented partial public configuration with sensitive fields redacted |
 | `hybrid-axi system environments` | read | List execution environments |
@@ -619,7 +619,7 @@ hybrid-axi quick-scan show <id> --full
 
 Effect: **write**.
 
-Preview conversion of a quick scan into a sandbox analysis; requires write policy, --execute and exact --confirm
+Preview conversion of a quick scan into a sandbox analysis; sending needs --execute and exact --confirm, and profile settings can refuse it
 
 | Flag | Meaning |
 |---|---|
@@ -1057,7 +1057,7 @@ hybrid-axi submit dropped-file --help
 
 Effect: **write**.
 
-Preview a sandbox file submission; sending requires write policy, --execute and exact --confirm
+Preview a sandbox file submission; sending needs --execute and exact --confirm, and profile settings can refuse it
 
 | Flag | Meaning |
 |---|---|
@@ -1094,7 +1094,7 @@ hybrid-axi submit file --help
 
 Effect: **write**.
 
-Preview a sandbox URL submission; sending requires write policy, --execute and exact --confirm
+Preview a sandbox URL submission; sending needs --execute and exact --confirm, and profile settings can refuse it
 
 | Flag | Meaning |
 |---|---|

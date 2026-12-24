@@ -27,7 +27,9 @@ function schemas(platform: NodeJS.Platform, hosted = false) {
     showSecrets: z.boolean().optional(),
   });
   return z.strictObject({ version: z.literal(1), defaultProfile: profileName.optional(), profiles: z.record(profileName, profile) })
-    .refine((config) => config.defaultProfile === undefined || Object.hasOwn(config.profiles, config.defaultProfile));
+    .refine((config) => config.defaultProfile === undefined || Object.hasOwn(config.profiles, config.defaultProfile))
+    // Release 0.1.x had no allowDownloads, so a hosted run refuses it like any unknown field.
+    .refine((config) => !hosted || Object.values(config.profiles).every((entry) => entry.allowDownloads === undefined));
 }
 export type Profile = z.infer<ReturnType<typeof schemas>>["profiles"][string];
 export type SelectedProfile = Profile & { name: string; source: "flag" | "env" | "env-profile" | "config-default" | "sole" };

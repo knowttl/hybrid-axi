@@ -42,18 +42,21 @@ const KEY_MATERIAL = /-----BEGIN [A-Z0-9 ]+-----/;
 // `apiKeyRoute` is the key/current route, where the fields `key` and `api_key`
 // are the API key itself and `user` is its owner, which is never printed.
 // Elsewhere they are ordinary fields. A hidden vendor value becomes HIDDEN, and
-// the API key becomes REDACTED because it is no vendor secret.
+// the API key becomes REDACTED because it is no vendor secret. The key route hides
+// these fields with showSecrets on too, so there they are REDACTED without a notice.
 export function redactCredentialFields(value: unknown, apiKeyRoute = false): unknown {
-  if (value instanceof Uint8Array || value === HIDDEN) return value;
+  const hidden = apiKeyRoute ? REDACTED : HIDDEN;
+  if (value === HIDDEN) return hidden;
+  if (value instanceof Uint8Array) return value;
   if (Array.isArray(value)) return value.map((child) => redactCredentialFields(child, apiKeyRoute));
-  if (typeof value === "string") return KEY_MATERIAL.test(value) ? HIDDEN : value;
+  if (typeof value === "string") return KEY_MATERIAL.test(value) ? hidden : value;
   if (value && typeof value === "object") {
     const entries = Object.entries(value);
     const holdsValue = (child: unknown): boolean => child !== null && typeof child !== "boolean" && typeof child !== "number";
     const paired = entries.some(([key, child]) => CREDENTIAL_FIELD.test(key) && holdsValue(child));
     return Object.fromEntries(entries.filter(([key]) => !apiKeyRoute || !/^user$/i.test(key)).map(([key, child]) => {
       if (apiKeyRoute && /^(?:key|api[_-]?key)$/i.test(key) && holdsValue(child)) return [key, REDACTED];
-      if ((CREDENTIAL_FIELD.test(key) || paired && CLIENT_ID_FIELD.test(key)) && holdsValue(child)) return [key, typeof child === "string" && onlyPlaceholders(child) ? REDACTED : HIDDEN];
+      if ((CREDENTIAL_FIELD.test(key) || paired && CLIENT_ID_FIELD.test(key)) && holdsValue(child)) return [key, child === REDACTED ? REDACTED : hidden];
       return [key, redactCredentialFields(child, apiKeyRoute)];
     }));
   }
@@ -71,9 +74,6 @@ export function callerSecrets(value: unknown, secret = false): string[] {
 
 // Shorter keys would also match ordinary base64 text, and shorter caller inputs ordinary words.
 const MIN_ENCODED_SECRET = 8;
-
-// A string that holds only placeholders, which showing secrets would print the same way.
-const onlyPlaceholders = (text: string): boolean => text.includes(REDACTED) && !/[A-Za-z0-9]/.test(text.split(REDACTED).join(""));
 
 // One pass per private-key block: a BEGIN without a later END ends the search,
 // because no later BEGIN can find an END either.
@@ -201,6 +201,29 @@ function replaceSpans(text: string, spans: Span[]): string {
   return result + text.slice(cursor, start) + marker + text.slice(end);
 }
 
+// JSON escapes, with a slash also written as \\/, alone and together.
+function escapedForms(text: string): string[] {
+  const json = JSON.stringify(text).slice(1, -1);
+  return [json, text.replaceAll("/", "\\/"), json.replaceAll("/", "\\/")];
+}
+
+const percentForms = (text: string): string[] => text.isWellFormed() ? [encodeURIComponent(text)] : [];
+
+// base64 and base64url, exact and as the stable core of each of the three byte alignments inside longer base64 text.
+function base64Forms(text: string): string[] {
+  if (text.length < MIN_ENCODED_SECRET) return [];
+  const bytes = Buffer.from(text);
+  // The exact forms also cover the last character, which the cores leave out.
+  const forms = [bytes.toString("base64").replace(/=+$/, "")];
+  for (const offset of [0, 1, 2]) {
+    forms.push(Buffer.concat([Buffer.alloc(offset), bytes]).toString("base64")
+      .slice(Math.ceil((offset * 8) / 6), Math.floor(((offset + bytes.length) * 8) / 6)));
+  }
+  return forms.flatMap((form) => [form, form.replaceAll("+", "-").replaceAll("/", "_")]);
+}
+
+const ENCODERS = [escapedForms, percentForms, base64Forms] as const;
+
 // One registry follows a credential through output, diagnostics and journal metadata.
 export class SecretRedactor {
   private readonly secrets = new Set<string>();
@@ -211,33 +234,20 @@ export class SecretRedactor {
   // A hosted run without showSecrets drops every user and api_key field, as release 0.1.x did.
   legacy = false;
 
+  // Every spelling of the key that one or two encoders make, such as a percent-encoded
+  // base64 form or base64 of a JSON-escaped key in a JWT payload. Base64 applied twice is left out.
   add(secret: string | undefined): void {
     if (!secret) return;
-    const escaped = JSON.stringify(secret).slice(1, -1);
-    // JSON may also write a slash as \/, and a JWT payload holds the escaped forms in base64.
-    const plain = new Set([secret, escaped, secret.replaceAll("/", "\\/"), escaped.replaceAll("/", "\\/")]);
-    for (const form of plain) this.secrets.add(form);
-    if (secret.isWellFormed()) {
-      const encoded = encodeURIComponent(secret);
-      this.secrets.add(encoded);
+    this.secrets.add(secret);
+    for (const first of ENCODERS) {
+      for (const once of first(secret)) {
+        this.secrets.add(once);
+        for (const second of ENCODERS) {
+          if (first !== base64Forms || second !== base64Forms) for (const twice of second(once)) this.secrets.add(twice);
+        }
+      }
     }
-    if (secret.length >= MIN_ENCODED_SECRET) for (const form of plain) this.addBase64(form);
     this.longestFirst = undefined;
-  }
-
-  private addBase64(secret: string): void {
-    const bytes = Buffer.from(secret);
-    // The exact forms also cover the last character, which the cores below leave out.
-    const exact = bytes.toString("base64").replace(/=+$/, "");
-    this.secrets.add(exact);
-    this.secrets.add(exact.replaceAll("+", "-").replaceAll("/", "_"));
-    // Each of the three byte alignments leaves a stable core inside longer base64 text.
-    for (const offset of [0, 1, 2]) {
-      const core = Buffer.concat([Buffer.alloc(offset), bytes]).toString("base64")
-        .slice(Math.ceil((offset * 8) / 6), Math.floor(((offset + bytes.length) * 8) / 6));
-      this.secrets.add(core);
-      this.secrets.add(core.replaceAll("+", "-").replaceAll("/", "_"));
-    }
   }
 
   // The caller's own inputs are no key: a value is hidden only when it
@@ -254,19 +264,18 @@ export class SecretRedactor {
   }
 
   // Hides the caller's inputs as whole words, for the vendor's error message of the same write.
+  // All spans are found first, and a placeholder already in the text is one of them, so an input
+  // such as "redacted" cannot damage it.
   callerText(text: string): string {
-    for (const secret of [...this.callers].sort((a, b) => b.length - a.length)) {
+    const spans: Span[] = [];
+    for (const secret of [REDACTED, ...this.callers]) {
       if (secret.length < MIN_ENCODED_SECRET) continue;
-      let result = "", cursor = 0;
       for (let at = text.indexOf(secret); at !== -1; at = text.indexOf(secret, at + 1)) {
         const end = at + secret.length;
-        if (at < cursor || at > 0 && isWord(text.charCodeAt(at - 1)) || end < text.length && isWord(text.charCodeAt(end))) continue;
-        result += text.slice(cursor, at) + REDACTED;
-        cursor = end;
+        if (secret === REDACTED || !(at > 0 && isWord(text.charCodeAt(at - 1)) || end < text.length && isWord(text.charCodeAt(end)))) spans.push([at, end, REDACTED]);
       }
-      text = result + text.slice(cursor);
     }
-    return text;
+    return replaceSpans(text, spans);
   }
 
   // vendorJwt, when given, is the marker for every JWT without the key, so the text is searched for tokens once.
@@ -274,10 +283,20 @@ export class SecretRedactor {
     const forms = this.longestFirst ??= [...this.secrets].sort((a, b) => b.length - a.length).map(compileForm);
     if (!forms.length) return vendorJwt === undefined ? value : redactJwts(value, vendorJwt);
     const spans = formSpans(value, forms);
-    const keys = spans.length;
-    // A JWT that carries the key is hidden whole, so no part of it is printed.
-    for (const [from, to] of jwtSpans(value)) {
-      if (spans.some(([start, end], index) => index < keys && start >= from && end <= to)) spans.push([from, to, REDACTED]);
+    const jwts = jwtSpans(value);
+    if (!jwts.length) return replaceSpans(value, spans);
+    // A JWT that a key span touches is hidden whole with it, so no part of either is printed.
+    // The key spans are merged in order, and one sweep over them and the ordered JWTs finds every overlap.
+    const keys: [number, number][] = [];
+    for (const [start, end] of [...spans].sort((a, b) => a[0] - b[0])) {
+      const last = keys.at(-1);
+      if (last && start < last[1]) last[1] = Math.max(last[1], end);
+      else keys.push([start, end]);
+    }
+    let index = 0;
+    for (const [from, to] of jwts) {
+      while (index < keys.length && keys[index]![1] <= from) index++;
+      if (index < keys.length && keys[index]![0] < to) spans.push([from, to, REDACTED]);
       else if (vendorJwt !== undefined) spans.push([from, to, vendorJwt]);
     }
     return replaceSpans(value, spans);
@@ -316,7 +335,8 @@ export class SecretRedactor {
   private markField(key: string, child: unknown): unknown {
     if (typeof child === "string" && (VENDOR_SECRET_FIELD.test(key) || API_KEY_FIELD.test(key))) {
       const shown = this.caller(key, child) ?? this.text(child);
-      return onlyPlaceholders(shown) ? REDACTED : HIDDEN;
+      // Only a value that is exactly the placeholder prints the same with showSecrets on.
+      return shown === REDACTED ? REDACTED : HIDDEN;
     }
     if (VENDOR_SECRET_FIELD.test(key) || API_KEY_FIELD.test(key)) return HIDDEN;
     return typeof child === "string" ? this.markText(child, key) : this.mark(child);

@@ -35,8 +35,9 @@ afterEach(() => { vi.useRealTimers(); rmSync(directory, { recursive: true, force
 
 // A hosted run refuses a writes setting without both fields, as release 0.1.x did, so hosted cases read the same profiles in that shape.
 function hostedConfig(): string {
-  const parsed = JSON.parse(readFileSync(config, "utf8")) as { profiles: Record<string, { writes?: { allowWrites?: boolean; operations?: string[] } }> };
+  const parsed = JSON.parse(readFileSync(config, "utf8")) as { profiles: Record<string, { writes?: { allowWrites?: boolean; operations?: string[] }; allowDownloads?: boolean }> };
   for (const entry of Object.values(parsed.profiles)) {
+    delete entry.allowDownloads;
     if (entry.writes) entry.writes = { allowWrites: entry.writes.allowWrites ?? false, operations: entry.writes.operations ?? [] };
   }
   const path = join(directory, "hosted.json");
@@ -611,15 +612,65 @@ test("a hosted run refuses a writes setting without both fields, as release 0.1.
 });
 
 test.each(["HYBRID_AXI_HOSTED", "HYBRID_AXI_READ_ONLY", "HYBRID_AXI_SHOW_SECRETS"])("an invalid %s stops local commands, and help and version still answer", async (name) => {
-  for (const argv of [["config", "path"], ["profile", "list"], ["auth", "status"], ["setup"], ["home"], ["home", "--offline"], ["--profile", "open"]]) {
+  // Only home, bare or named, and auth status keep their local status shape, as release 0.1.x printed it.
+  const local = [["auth", "status"], ["home"], ["home", "--offline"], ["--profile", "open"], ["--profile", "open", "home"],
+    ["--config", config, "--profile", "open", "auth", "status"], ["--profile=open", "--offline"]];
+  const named = [["config", "path"], ["profile", "list"], ["setup"], ["doctor"], ["--profile", "open", "config", "path"],
+    ["--config", config, "--profile", "open", "setup"], ["--profile", "open", "doctor"], ["--profile=open", "config", "path"]];
+  for (const [argv, body] of [...local.map((argv) => [argv, { error: "Invalid local configuration", code: "CONFIG_INVALID" }] as const),
+    ...named.map((argv) => [argv, { error: `${name} must be 1, true, 0 or false`, code: "CONFIG_INVALID" }] as const)]) {
     const result = await cli(argv, [], { [name]: "maybe" });
     expect(result.code, argv.join(" ")).toBe(1);
-    // home and auth status keep their local status shape, as release 0.1.x printed it.
-    expect(result.body, argv.join(" ")).toMatchObject(argv[0] === "home" || argv[0] === "auth" || argv[0] === "--profile"
-      ? { error: "Invalid local configuration", code: "CONFIG_INVALID" } : { error: `${name} must be 1, true, 0 or false`, code: "CONFIG_INVALID" });
+    expect(result.body, argv.join(" ")).toMatchObject(body);
   }
+  // The packaged binary answers -v, -V and --version before this entry point, see packaged-cli.test.ts.
   for (const argv of [["--help"], ["setup", "--help"]]) {
     const result = await cli(argv, [], { [name]: "maybe" });
     expect(result.code, argv.join(" ")).toBe(0);
+  }
+});
+
+test("an own-key route hides its fields with the plain placeholder, so the output equals showSecrets and has no notice", async () => {
+  const body = { key: syntheticKey, api_key: syntheticKey, token: "synthetic-vendor-token", user: { email: "synthetic@example.invalid" },
+    note: "-----BEGIN PRIVATE KEY-----", auth_level_name: "default" };
+  for (const argv of [["api", "get", "key/current"], ["api", "post", "key/current"]]) {
+    const hidden = await cli(argv, [{ body }], {}, "open");
+    const shown = await cli(argv, [{ body }], {}, "shown");
+    expect(hidden.code, hidden.stdout).toBe(0);
+    expect(hidden.stdout, argv.join(" ")).not.toContain(SECRETS_HIDDEN.slice(0, 40));
+    expect(hidden.stdout, argv.join(" ")).toBe(shown.stdout);
+    expect(hidden.stdout).not.toContain("synthetic-vendor-token");
+  }
+});
+
+test("a hosted run refuses allowDownloads as release 0.1.x did, and other runs accept it", async () => {
+  writeFileSync(config, JSON.stringify({ version: 1, profiles: { downloads: profile({ allowDownloads: false }) } }), { mode: 0o600 });
+  const hosted = await cli(["auth", "status", "--config", config, "--profile", "downloads"], [], { HYBRID_AXI_HOSTED: "1" });
+  expect(hosted.body).toMatchObject({ code: "CONFIG_INVALID" });
+  const open = await cli(["auth", "status", "--config", config, "--profile", "downloads"]);
+  expect(open.body).toMatchObject({ profile: "downloads" });
+});
+
+test("a secret field that holds the API key twice adds the notice, because showSecrets prints it differently", async () => {
+  const body = { id: "synthetic", password: `${syntheticKey}-${syntheticKey}` };
+  const hidden = await cli(get, [{ body }], {}, "open");
+  expect(hidden.body.result.password).toBe("***redacted***");
+  expect(hidden.stdout).toContain(SECRETS_HIDDEN);
+  const shown = await cli(get, [{ body }], {}, "shown");
+  expect(shown.body.result.password).toBe("***redacted***-***redacted***");
+});
+
+test("a caller secret that is a word of the placeholder leaves the placeholder intact in the vendor's error", async () => {
+  const argv = ["api", "post", "submit/url", "--body", JSON.stringify({ url: "https://example.com/sample", document_password: "redacted" })];
+  const result = await cli(argv, [{ status: 400, body: { message: `Key ${syntheticKey} refused, redacted archive` } }], {}, "open");
+  expect(result.body.error).toMatchObject({ code: "UPSTREAM_ERROR", message: "Key ***redacted*** refused, ***redacted*** archive" });
+});
+
+test("the submission descriptions no longer say a write policy is required, and a hosted run keeps that text", async () => {
+  for (const command of ["submit file", "submit url", "quick-scan submit"]) {
+    const current = await cli([...command.split(" "), "--help"]);
+    expect(String(current.body.description ?? current.body.help?.description), command).not.toContain("write policy");
+    const hosted = await cli([...command.split(" "), "--help"], [], { HYBRID_AXI_HOSTED: "1" });
+    expect(String(hosted.body.description ?? hosted.body.help?.description), command).toContain("requires write policy");
   }
 });

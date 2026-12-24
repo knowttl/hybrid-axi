@@ -56,6 +56,13 @@ test("packed version aliases work without the command graph", () => {
   } finally { renameSync(`${graph}.hidden`, graph); }
 });
 
+test.each(["HYBRID_AXI_HOSTED", "HYBRID_AXI_READ_ONLY", "HYBRID_AXI_SHOW_SECRETS"])("packed version and help answer with an invalid %s", (name) => {
+  for (const args of [["--version"], ["-v"], ["-V"], ["--help"], ["setup", "--help"]]) {
+    const result = spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", cwd: directory, timeout: 10_000, env: { ...process.env, [name]: "maybe" } });
+    expect(result.status, `${args.join(" ")} ${result.stdout}`).toBe(0);
+  }
+});
+
 test("packed help lists executable local commands", () => {
   const args = ["--help"];
   const result = cli(...args);
