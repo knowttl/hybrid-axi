@@ -186,7 +186,8 @@ const base64 = (text: string) => {
   const exact = Buffer.from(text, "utf8").toString("base64").replace(/=+$/, "");
   return [exact, exact.replace(/\+/g, "-").replace(/\//g, "_")];
 };
-const encoders = { escapes, percent, base64 };
+const bothCases = (text: string) => percent(text).flatMap((form) => [form, form.replace(/%[0-9A-F]{2}/g, (escape) => escape.toLowerCase())]);
+const encoders = { escapes, percent: bothCases, base64 };
 
 test("random keys are hidden in every spelling that one or two encoders make", () => {
   const failures: string[] = [];

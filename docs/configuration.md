@@ -58,6 +58,7 @@ Set `"showSecrets": true` on a file profile, or `HYBRID_AXI_SHOW_SECRETS=true` f
 There is no CLI flag for it.
 The API key, the `key/current` fields, write previews, errors and the journal stay redacted.
 The API key is also hidden in every spelling that one or two of these encoders make: JSON escapes with a slash also written as `\/`, percent-encoding, and base64 or base64url, also inside longer base64 text.
+Percent escapes match in any letter case, except that escapes in mixed case are not found under a second encoder.
 Base64 applied twice, and three or more encoders in a row, are not searched.
 The `key/current` fields are replaced by `***redacted***` without a notice, because showing secrets prints them the same way.
 A value under such a field that is only `***redacted***` or the API key adds no notice, because showing secrets would print it the same way.

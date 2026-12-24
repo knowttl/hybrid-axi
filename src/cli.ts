@@ -56,7 +56,12 @@ export async function main(argv = process.argv.slice(2), options: {
           if (mode !== "hide" || !store.redactor.hidden) return result;
           return { ...result, help: [...Array.isArray(result.help) ? result.help as unknown[] : [], SECRETS_HIDDEN] };
         };
-        const reader = () => {
+        // The own-key route hides its fields first, so both settings start from the same answer.
+        const revealFor = (mode: "hide" | "show" | "legacy", path: string | undefined) => (value: unknown): unknown => {
+          const answer = mode !== "legacy" && path !== undefined && isOwnKeyRoute(path) ? redactCredentialFields(value, true) : value;
+          return mode === "show" ? store.redactor.shown(answer) : store.redactor.mark(answer);
+        };
+        const reader = (path?: string) => {
           const loaded = store.load(selectors.config);
           const profile = store.select(loaded.config, selectors.profile, selectors.config);
           const credential = store.credentials(profile);
@@ -64,7 +69,7 @@ export async function main(argv = process.argv.slice(2), options: {
           store.redactor.legacy = mode === "legacy";
           const show = mode === "show";
           const transport = (options.createTransport ?? createTransport)({ ...credential, redact: (value) => store.redactor.payload(value),
-            reveal: (value) => show ? store.redactor.shown(value) : store.redactor.mark(value) });
+            reveal: revealFor(mode, path) });
           const secrets = { show, legacy: mode === "legacy" };
           return { transport, secrets, output: (value: unknown) => present(mode, value) };
         };
@@ -73,8 +78,7 @@ export async function main(argv = process.argv.slice(2), options: {
           try { store.checkSwitches(); }
           catch (error) {
             let at = 0;
-            while (argv[at] === "--config" || argv[at] === "--profile") at += 2;
-            while (/^--(?:config|profile)=/.test(argv[at] ?? "")) at++;
+            for (let flag; (flag = /^--(?:config|profile)(=)?/.exec(argv[at] ?? "")) && (flag[1] || flag[0] === argv[at]);) at += flag[1] ? 1 : 2;
             const [command, sub] = argv.slice(at);
             localStatus = command === undefined || command.startsWith("-") || command === "home" || command === "auth" && sub === "status";
             throw error;
@@ -140,10 +144,9 @@ export async function main(argv = process.argv.slice(2), options: {
             const sent = report.passthrough.body;
             if (mode !== "legacy") store.redactor.addCaller(callerSecrets(typeof sent === "string" ? JSON.parse(sent) : sent));
             const transport = (options.createTransport ?? createTransport)({ ...credential, redact: (value) => store.redactor.payload(value),
-              vendorText: (text) => store.redactor.callerText(text), reveal: (value) => mode === "show" ? store.redactor.shown(value) : store.redactor.mark(value) });
+              vendorText: (text) => store.redactor.callerText(text), reveal: revealFor(mode, report.passthrough.path) });
             const response = await transport.passthrough(report.passthrough);
-            const result = mode !== "legacy" && isOwnKeyRoute(report.passthrough.path) ? redactCredentialFields(response.body, true) : response.body;
-            return present(mode, { method: report.passthrough.method, path: report.passthrough.path, status: response.status, result });
+            return present(mode, { method: report.passthrough.method, path: report.passthrough.path, status: response.status, result: response.body });
           }
           if (report.guarded) {
             const writes = (options.createWriteCoordinator ?? createWriteCoordinator)(selectors, options.credentials);
@@ -160,7 +163,7 @@ export async function main(argv = process.argv.slice(2), options: {
             }
           }
           store.readOnly();
-          const { transport, secrets, output } = reader();
+          const { transport, secrets, output } = reader(report.rawRead?.path);
           const result = await reportCommand(report, transport, secrets);
           if (["report batch", "report wait"].includes(report.command) && result.complete === false) process.exitCode = 1;
           return output(result);

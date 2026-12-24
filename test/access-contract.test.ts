@@ -616,7 +616,7 @@ test.each(["HYBRID_AXI_HOSTED", "HYBRID_AXI_READ_ONLY", "HYBRID_AXI_SHOW_SECRETS
   const local = [["auth", "status"], ["home"], ["home", "--offline"], ["--profile", "open"], ["--profile", "open", "home"],
     ["--config", config, "--profile", "open", "auth", "status"], ["--profile=open", "--offline"]];
   const named = [["config", "path"], ["profile", "list"], ["setup"], ["doctor"], ["--profile", "open", "config", "path"],
-    ["--config", config, "--profile", "open", "setup"], ["--profile", "open", "doctor"], ["--profile=open", "config", "path"]];
+    ["--config", config, "--profile", "open", "setup"], ["--profile", "open", "doctor"], ["--profile=open", "config", "path"], ["--profile=open", "--config", config, "config", "path"], [`--config=${config}`, "--profile", "open", "setup"]];
   for (const [argv, body] of [...local.map((argv) => [argv, { error: "Invalid local configuration", code: "CONFIG_INVALID" }] as const),
     ...named.map((argv) => [argv, { error: `${name} must be 1, true, 0 or false`, code: "CONFIG_INVALID" }] as const)]) {
     const result = await cli(argv, [], { [name]: "maybe" });
@@ -632,8 +632,9 @@ test.each(["HYBRID_AXI_HOSTED", "HYBRID_AXI_READ_ONLY", "HYBRID_AXI_SHOW_SECRETS
 
 test("an own-key route hides its fields with the plain placeholder, so the output equals showSecrets and has no notice", async () => {
   const body = { key: syntheticKey, api_key: syntheticKey, token: "synthetic-vendor-token", user: { email: "synthetic@example.invalid" },
-    note: "-----BEGIN PRIVATE KEY-----", auth_level_name: "default" };
-  for (const argv of [["api", "get", "key/current"], ["api", "post", "key/current"]]) {
+    note: "-----BEGIN PRIVATE KEY-----", full: "-----BEGIN PRIVATE KEY-----abc-----END PRIVATE KEY-----",
+    inside: "before -----BEGIN PRIVATE KEY-----abc-----END PRIVATE KEY----- after", auth_level_name: "default" };
+  for (const argv of [["api", "get", "key/current"], ["api", "get", "key/current/extra"], ["api", "get", "/api/v2/key/current"], ["api", "post", "key/current"]]) {
     const hidden = await cli(argv, [{ body }], {}, "open");
     const shown = await cli(argv, [{ body }], {}, "shown");
     expect(hidden.code, hidden.stdout).toBe(0);

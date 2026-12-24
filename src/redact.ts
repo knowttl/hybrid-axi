@@ -207,7 +207,12 @@ function escapedForms(text: string): string[] {
   return [json, text.replaceAll("/", "\\/"), json.replaceAll("/", "\\/")];
 }
 
-const percentForms = (text: string): string[] => text.isWellFormed() ? [encodeURIComponent(text)] : [];
+// In both letter cases, because a second encoder makes different text from each. A last escape matches in any case.
+function percentForms(text: string): string[] {
+  if (!text.isWellFormed()) return [];
+  const upper = encodeURIComponent(text);
+  return [...new Set([upper, upper.replace(/%[0-9A-F]{2}/g, (escape) => escape.toLowerCase())])];
+}
 
 // base64 and base64url, exact and as the stable core of each of the three byte alignments inside longer base64 text.
 function base64Forms(text: string): string[] {
