@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/knowttl/hybrid-axi/compare/v0.2.1...v0.2.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* notice a hidden field that comes or goes before a write ([#56](https://github.com/knowttl/hybrid-axi/issues/56)) ([d53f087](https://github.com/knowttl/hybrid-axi/commit/d53f0871d07360002e0aa1569147761b0a02fc9f))
+
 ## [0.2.1](https://github.com/knowttl/hybrid-axi/compare/v0.2.0...v0.2.1) (2026-12-24)
 
 
