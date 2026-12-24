@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/knowttl/hybrid-axi/compare/v0.2.0...v0.2.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* keep the 0.1 rules in hosted runs ([#54](https://github.com/knowttl/hybrid-axi/issues/54)) ([dd6d1f7](https://github.com/knowttl/hybrid-axi/commit/dd6d1f74996dafbc96f89af898e84c86f23c92c9))
+
 ## [0.2.0](https://github.com/knowttl/hybrid-axi/compare/v0.1.6...v0.2.0) (2026-12-24)
 
 
