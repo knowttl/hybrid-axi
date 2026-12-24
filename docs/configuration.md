@@ -60,11 +60,11 @@ The API key, the `key/current` fields, write previews, errors and the journal st
 A value under such a field that is only `***redacted***` or the API key adds no notice, because showing secrets would print it the same way.
 
 Your own secret inputs, such as `--document-password` or a credential-named field in a raw write `--body` or `--form`, are not secrets of the tool and follow a narrower rule.
-An answer value is replaced by `***redacted***`, without a notice and also with `showSecrets: true`, when the whole value equals such an input or the value stands under a credential-named field and holds one.
-Field names are never changed, and the input is not searched for in other text, so a password such as `infected` leaves a path, URL or verdict that contains the word untouched.
+An answer value is replaced by `***redacted***`, without a notice and also with `showSecrets: true`, when it stands under a credential-named field and holds such an input.
+Field names are never changed, and the input is not searched for in other text, so with the password `infected` a verdict, path or URL that says `infected` stays readable.
 The only text searched is the error message Hybrid Analysis returns for that same write, where the input is replaced as a whole word.
 Encoded spellings of an input, such as base64 or JSON escapes, are not searched.
-An input shorter than 8 characters is only hidden under a credential-named field.
+An input shorter than 8 characters stays readable in that message.
 A hosted run without a `showSecrets` setting prints these inputs as release 0.1.x did.
 
 ## Environment overrides

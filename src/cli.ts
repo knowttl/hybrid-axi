@@ -71,7 +71,7 @@ export async function main(argv = process.argv.slice(2), options: {
         if (!argv.includes("--help")) {
           // home and auth status report a local failure in their status shape, as release 0.1.x did.
           try { store.checkSwitches(); }
-          catch (error) { localStatus = !argv.length || argv[0] === "home" || argv[0] === "auth" && argv[1] === "status"; throw error; }
+          catch (error) { localStatus = !argv.length || argv[0]!.startsWith("-") || argv[0] === "home" || argv[0] === "auth" && argv[1] === "status"; throw error; }
         }
         if (argv[0] === "setup" && argv[1] === "hooks") return setupHooks(argv);
         const hunting = parseHunting(argv);

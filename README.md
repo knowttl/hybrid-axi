@@ -96,7 +96,7 @@ The API key's permissions decide reads and writes, and [profile settings](docs/c
 Named writes and guarded downloads preview first, then repeat with `--execute --confirm '<exact preview confirmation>'`.
 [API passthrough writes](docs/behavior.md#api-passthrough-writes) need no preview and follow the same write setting as operation `api-write`.
 Secret values that Hybrid Analysis returns stay redacted unless the file profile sets `showSecrets: true` or `HYBRID_AXI_SHOW_SECRETS=true` is set for the environment profile.
-The API key and your own secret inputs are never shown.
+The API key is never shown, and your own secret inputs stay hidden in credential-named fields and in the error message of that write.
 There are no `HYBRID_AXI_ALLOW_*` environment gates.
 Quick-scan file and URL commands are read exceptions that transmit supplied data even under read-only policy.
 Sandbox submissions can make the sample and report visible to the community.

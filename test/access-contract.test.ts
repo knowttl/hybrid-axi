@@ -483,12 +483,12 @@ test("cut counts a hidden marker by its printed length", async () => {
 test.each([
   ["a raw write --body", ["api", "post", "submit/url", "--body", '{"url":"https://example.com/sample","document_password":"synthetic-caller-password"}']],
   ["a raw write --form", ["api", "post", "submit/url", "--form", '{"url":"https://example.com/sample","client_secret":"synthetic-caller-password"}']],
-] as const)("the caller's secret input in %s stays hidden when the answer echoes it, with or without showSecrets", async (_name, argv) => {
+] as const)("the caller's secret input in %s stays hidden in a credential-named field of the answer, with or without showSecrets", async (_name, argv) => {
   const answer = { id: "synthetic", echo: "synthetic-caller-password", password: "synthetic-caller-password", note: "sent synthetic-caller-password" };
   for (const name of ["open", "shown"]) {
     const result = await cli([...argv], [{ body: answer }], {}, name);
     expect(result.code, result.stdout).toBe(0);
-    expect(result.body.result).toEqual({ id: "synthetic", echo: "***redacted***", password: "***redacted***", note: "sent synthetic-caller-password" });
+    expect(result.body.result).toEqual({ ...answer, password: "***redacted***" });
     expect(result.stdout).not.toContain(SECRETS_HIDDEN);
   }
   const hosted = await cli([...argv], [{ body: answer }], { HYBRID_AXI_HOSTED: "1" }, "listed");
@@ -505,7 +505,7 @@ test("an echoed caller password shorter than 8 characters is not tracked, so it 
 test("an executed submission hides the echoed --document-password with showSecrets on", async () => {
   const argv = [...submit, "--document-password", "synthetic-document-password"];
   const { body: dry } = await cli(argv, [], {}, "shown");
-  const answer = { job_id: "synthetic-job", submission_id: null, environment_id: 160, sha256: null, echo: "synthetic-document-password" };
+  const answer = { job_id: "synthetic-job", submission_id: null, environment_id: 160, sha256: null, document_password: "synthetic-document-password" };
   const result = await cli([...argv, "--execute", "--confirm", dry.preview.confirm], [{ body: answer }], {}, "shown");
   expect(result.code, result.stdout).toBe(0);
   expect(result.stdout).not.toContain("synthetic-document-password");
@@ -520,7 +520,7 @@ test("setup prints a template without writes, and a hosted run prints the releas
 });
 
 // A realistic report for an archive submitted with its password. Only the echo under a credential
-// field and a value that is the whole password are hidden, and field names stay as they are.
+// field is hidden, so a verdict stays readable, and field names stay as they are.
 const archiveReport = (secret: string) => ({
   job_id: "synthetic-job", verdict: "malicious", threat_score: 100, environment_description: "Windows 10 64 bit",
   submit_name: "invoice.zip", type: "Zip archive data", password: secret, archive_password_used: true, tag: secret,
@@ -530,14 +530,13 @@ const archiveReport = (secret: string) => ({
   signatures: [{ name: "Contains a password protected archive", description: "The archive needs a password to open" }],
 });
 
-test.each(["infected", "infected1", "password"])("the caller's archive password %s hides only its echo in a realistic answer", async (secret) => {
+test.each(["infected", "infected1", "password"])("the caller's archive password %s is hidden only in its own field of a realistic answer", async (secret) => {
   const argv = ["api", "post", "submit/file", "--form", JSON.stringify({ environment_id: 160, document_password: secret })];
   const answer = archiveReport(secret);
   for (const name of ["open", "shown"]) {
     const result = await cli(argv, [{ body: answer }], {}, name);
     expect(result.code, result.stdout).toBe(0);
-    expect(result.body.result).toEqual({ ...answer, password: "***redacted***", tag: "***redacted***",
-      extracted_files: secret === "infected" ? [{ ...answer.extracted_files[0], verdict: "***redacted***" }] : answer.extracted_files });
+    expect(result.body.result).toEqual({ ...answer, password: "***redacted***" });
     expect(result.stdout).not.toContain(SECRETS_HIDDEN.slice(0, 40));
   }
 });
@@ -612,11 +611,11 @@ test("a hosted run refuses a writes setting without both fields, as release 0.1.
 });
 
 test.each(["HYBRID_AXI_HOSTED", "HYBRID_AXI_READ_ONLY", "HYBRID_AXI_SHOW_SECRETS"])("an invalid %s stops local commands, and help and version still answer", async (name) => {
-  for (const argv of [["config", "path"], ["profile", "list"], ["auth", "status"], ["setup"], ["home"], ["home", "--offline"]]) {
+  for (const argv of [["config", "path"], ["profile", "list"], ["auth", "status"], ["setup"], ["home"], ["home", "--offline"], ["--profile", "open"]]) {
     const result = await cli(argv, [], { [name]: "maybe" });
     expect(result.code, argv.join(" ")).toBe(1);
     // home and auth status keep their local status shape, as release 0.1.x printed it.
-    expect(result.body, argv.join(" ")).toMatchObject(argv[0] === "home" || argv[0] === "auth"
+    expect(result.body, argv.join(" ")).toMatchObject(argv[0] === "home" || argv[0] === "auth" || argv[0] === "--profile"
       ? { error: "Invalid local configuration", code: "CONFIG_INVALID" } : { error: `${name} must be 1, true, 0 or false`, code: "CONFIG_INVALID" });
   }
   for (const argv of [["--help"], ["setup", "--help"]]) {

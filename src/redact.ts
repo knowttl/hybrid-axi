@@ -240,16 +240,15 @@ export class SecretRedactor {
     }
   }
 
-  // The caller's own inputs are no key: a value is hidden only when it equals one whole or
+  // The caller's own inputs are no key: a value is hidden only when it
   // stands under a credential-named field, object keys are never touched, and running text
   // only in the vendor's error message of the same write, through callerText.
   addCaller(values: readonly string[]): void {
     for (const value of values) if (value) this.callers.add(value);
   }
 
-  // REDACTED for a value that is the caller's own input, without a notice.
+  // REDACTED for a credential-named field that holds the caller's own input, without a notice.
   private caller(key: string | undefined, value: string): string | undefined {
-    if (value.length >= MIN_ENCODED_SECRET && this.callers.has(value)) return REDACTED;
     if (key !== undefined && CREDENTIAL_FIELD.test(key) && [...this.callers].some((secret) => value.includes(secret))) return REDACTED;
     return undefined;
   }
