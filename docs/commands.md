@@ -12,11 +12,13 @@ Read/write classifies API effects, including guarded downloads and consuming GET
 Quick scans are read exceptions that transmit the supplied sample or URL without write gates, including under read-only policy. This is the owner's decision.
 `command-effects.json` in the package gives every command a read, write or local label for hosts.
 `setup hooks` writes local agent configuration only and requires an explicit request.
-Named API writes require a file profile's allowWrites and exact operation allowlist, preview, --execute and the exact preview --confirm string.
-`api post`, `api put`, `api patch` and `api delete` send to any path under the reviewed API prefixes as freely as reads, without those gates or a journal; environment-only profiles cannot send them.
-HYBRID_AXI_READ_ONLY=true refuses every API write, including the passthrough.
+The API key's permissions decide reads and writes, and profile settings only restrict them.
+Named API writes need preview, --execute and the exact preview --confirm string.
+writes.allowWrites false refuses every write, and a writes.operations list allows only the operations it names.
+`api post`, `api put`, `api patch` and `api delete` send to any path under the reviewed API prefixes without preview or a journal, as operation `api-write`.
+HYBRID_AXI_READ_ONLY=true refuses every API write, including the passthrough, and every guarded download.
+Guarded downloads need preview, --execute and --confirm, and allowDownloads false refuses them.
 The readOnly field in home and auth status describes named writes.
-With a file profile, passthrough writes remain open when HYBRID_AXI_READ_ONLY is unset, empty, 0 or false, even if readOnly is true.
 Never replay an ambiguous outcome.
 For named writes, reconcile the audit ID and private journal and check known result IDs or the destination.
 For passthrough writes, check the target or known result IDs before sending again.
@@ -25,11 +27,11 @@ Gzip/ZIP delivery does not guarantee password protection.
 
 | Command | Effect | Purpose |
 |---|---|---|
-| `hybrid-axi api delete` | write | Send one DELETE to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed |
-| `hybrid-axi api get` | read | JSON GET of any path under /api/v2, or /api/labs with --labs. The key's level decides the answer. Shows every field except credential-named ones, in any reviewed read too. Refuses downloads, refreshes and consuming matches in every spelling |
-| `hybrid-axi api patch` | write | Send one PATCH to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed |
-| `hybrid-axi api post` | write | Send one POST to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed |
-| `hybrid-axi api put` | write | Send one PUT to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed |
+| `hybrid-axi api delete` | write | Send one DELETE to any path under /api/v2, or /api/labs with --labs, without preview, --confirm or journal. writes.allowWrites false, a writes.operations list without api-write, or the explicit read-only setting refuses it. Never replayed |
+| `hybrid-axi api get` | read | JSON GET of any path under /api/v2, or /api/labs with --labs. The key's level decides the answer. Shows every field except credential-named ones unless the profile shows secrets, in any reviewed read too. Refuses downloads, refreshes and consuming matches in every spelling |
+| `hybrid-axi api patch` | write | Send one PATCH to any path under /api/v2, or /api/labs with --labs, without preview, --confirm or journal. writes.allowWrites false, a writes.operations list without api-write, or the explicit read-only setting refuses it. Never replayed |
+| `hybrid-axi api post` | write | Send one POST to any path under /api/v2, or /api/labs with --labs, without preview, --confirm or journal. writes.allowWrites false, a writes.operations list without api-write, or the explicit read-only setting refuses it. Never replayed |
+| `hybrid-axi api put` | write | Send one PUT to any path under /api/v2, or /api/labs with --labs, without preview, --confirm or journal. writes.allowWrites false, a writes.operations list without api-write, or the explicit read-only setting refuses it. Never replayed |
 | `hybrid-axi auth status` | read | Verify local SecretRef availability and file protections without HTTP |
 | `hybrid-axi config path` | read | Show selected config and platform state paths without reading files |
 | `hybrid-axi doctor` | read | Verify credentials, key level, quota and one read per system/report/search/feed/hash group; each probe uses API quota; denied operations are permission-denied |
@@ -57,7 +59,7 @@ Gzip/ZIP delivery does not guarantee password protection.
 | `hybrid-axi quota` | read | Read key level, submission quota and observed limit headers with two bounded requests and no retries |
 | `hybrid-axi report batch` | read | Read summaries for 1-20 known report IDs; rejects bare hashes and never chooses associated reports implicitly; preserves per-item failures |
 | `hybrid-axi report children` | read | List child report identifiers |
-| `hybrid-axi report file` | read/write | Save one artifact unchanged to a new private file, bounded at 250 MiB; bin, dropped-files and memory require write scope, --execute and exact --confirm. Memory and legacy report formats use the deprecated generic route. Live-malware warning: this artifact may contain executable malware. Save only; do not extract or execute. The spec documents gzip/ZIP delivery without promising password protection. Protection is unverified; bytes are saved exactly as provided. |
+| `hybrid-axi report file` | read/write | Save one artifact unchanged to a new private file, bounded at 250 MiB. Types bin, dropped-files and memory are guarded downloads that need --execute and exact --confirm, refused by allowDownloads false or the read-only setting. Memory and legacy report formats use the deprecated generic route. Live-malware warning: this artifact may contain executable malware. Save only; do not extract or execute. The spec documents gzip/ZIP delivery without promising password protection. Protection is unverified; bytes are saved exactly as provided. |
 | `hybrid-axi report memory hex` | read | Read structured hex rows for exactly one memory filename |
 | `hybrid-axi report memory list` | read | List memory dump metadata without downloading process memory |
 | `hybrid-axi report memory strings` | read | Read extracted strings for exactly one memory filename |
@@ -68,7 +70,7 @@ Gzip/ZIP delivery does not guarantee password protection.
 | `hybrid-axi search results` | read | Experimental Labs results for a known query ID; never starts a query |
 | `hybrid-axi search run` | read | Experimental Labs query: start once, then fetch asynchronous results once; resume pending queries by ID |
 | `hybrid-axi search terms` | read | Search using at least one documented named filter; count is upstream total, returned is result rows, complete is false when fewer rows return. Hybrid Analysis does not page search terms; narrow with --date-from/--date-to |
-| `hybrid-axi setup` | read | Show a read-only config template and SecretRef setup guidance without writing files |
+| `hybrid-axi setup` | read | Show a config template and SecretRef setup guidance without writing files |
 | `hybrid-axi setup hooks` | write | Explicitly install or repair local-only Claude Code, Codex and OpenCode session integrations; no API calls |
 | `hybrid-axi submit dropped-file` | write | Preview analysis of an exact dropped SHA256 from a report; the API accepts no environment override |
 | `hybrid-axi submit file` | write | Preview a sandbox file submission; sending requires write policy, --execute and exact --confirm |
@@ -85,7 +87,7 @@ Gzip/ZIP delivery does not guarantee password protection.
 
 Effect: **write**.
 
-Send one DELETE to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed
+Send one DELETE to any path under /api/v2, or /api/labs with --labs, without preview, --confirm or journal. writes.allowWrites false, a writes.operations list without api-write, or the explicit read-only setting refuses it. Never replayed
 
 | Flag | Meaning |
 |---|---|
@@ -105,7 +107,7 @@ hybrid-axi api delete <path>
 
 Effect: **read**.
 
-JSON GET of any path under /api/v2, or /api/labs with --labs. The key's level decides the answer. Shows every field except credential-named ones, in any reviewed read too. Refuses downloads, refreshes and consuming matches in every spelling
+JSON GET of any path under /api/v2, or /api/labs with --labs. The key's level decides the answer. Shows every field except credential-named ones unless the profile shows secrets, in any reviewed read too. Refuses downloads, refreshes and consuming matches in every spelling
 
 | Flag | Meaning |
 |---|---|
@@ -128,7 +130,7 @@ hybrid-axi api get sample/<sha256>/overview --labs
 
 Effect: **write**.
 
-Send one PATCH to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed
+Send one PATCH to any path under /api/v2, or /api/labs with --labs, without preview, --confirm or journal. writes.allowWrites false, a writes.operations list without api-write, or the explicit read-only setting refuses it. Never replayed
 
 | Flag | Meaning |
 |---|---|
@@ -148,7 +150,7 @@ hybrid-axi api patch <path> --labs --body '<json>'
 
 Effect: **write**.
 
-Send one POST to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed
+Send one POST to any path under /api/v2, or /api/labs with --labs, without preview, --confirm or journal. writes.allowWrites false, a writes.operations list without api-write, or the explicit read-only setting refuses it. Never replayed
 
 | Flag | Meaning |
 |---|---|
@@ -168,7 +170,7 @@ hybrid-axi api post hunting/yara-rules --labs --body '<json>'
 
 Effect: **write**.
 
-Send one PUT to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed
+Send one PUT to any path under /api/v2, or /api/labs with --labs, without preview, --confirm or journal. writes.allowWrites false, a writes.operations list without api-write, or the explicit read-only setting refuses it. Never replayed
 
 | Flag | Meaning |
 |---|---|
@@ -753,7 +755,7 @@ hybrid-axi report children --help
 
 Effect: **read/write**.
 
-Save one artifact unchanged to a new private file, bounded at 250 MiB; bin, dropped-files and memory require write scope, --execute and exact --confirm. Memory and legacy report formats use the deprecated generic route. Live-malware warning: this artifact may contain executable malware. Save only; do not extract or execute. The spec documents gzip/ZIP delivery without promising password protection. Protection is unverified; bytes are saved exactly as provided.
+Save one artifact unchanged to a new private file, bounded at 250 MiB. Types bin, dropped-files and memory are guarded downloads that need --execute and exact --confirm, refused by allowDownloads false or the read-only setting. Memory and legacy report formats use the deprecated generic route. Live-malware warning: this artifact may contain executable malware. Save only; do not extract or execute. The spec documents gzip/ZIP delivery without promising password protection. Protection is unverified; bytes are saved exactly as provided.
 
 | Flag | Meaning |
 |---|---|
@@ -999,7 +1001,7 @@ hybrid-axi search terms --verdict 5 --port 443
 
 Effect: **read**.
 
-Show a read-only config template and SecretRef setup guidance without writing files
+Show a config template and SecretRef setup guidance without writing files
 
 | Flag | Meaning |
 |---|---|

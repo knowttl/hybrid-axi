@@ -35,7 +35,7 @@ beforeAll(() => {
   expect(installed.status, installed.stderr).toBe(0);
   packageRoot = join(prefix, "node_modules/@knowttl/hybrid-axi");
   entry = join(packageRoot, "bin/hybrid-axi.js");
-}, 30_000);
+}, 120_000);
 
 afterAll(() => { if (directory) rmSync(directory, { recursive: true, force: true }); }, 60_000);
 
@@ -296,9 +296,9 @@ test("packed guarded journeys preview without sends and reject default read-only
 });
 
 test("packed local setup, help and paths work without credentials or network", () => {
-  expect(decode(cli("setup").stdout)).toMatchObject({ template: { version: 1, profiles: { example: {
-    apiKey: { env: "HYBRID_AXI_API_KEY" }, writes: { allowWrites: false, operations: [] },
-  } } } });
+  expect((decode(cli("setup").stdout) as { template: { profiles: Record<string, unknown> } }).template.profiles.example).toEqual({
+    origin: "https://hybrid-analysis.com", apiKey: { env: "HYBRID_AXI_API_KEY" },
+  });
   expect(decode(cli("config", "path").stdout)).toMatchObject({ config: expect.stringContaining("hybrid-axi/config.json"), state: expect.stringContaining("hybrid-axi") });
   const result = cli("auth", "status", "--config", join(directory, "missing"), "--help");
   expect(result.status).toBe(0);
@@ -329,7 +329,7 @@ test("packed auth status resolves a synthetic private file and never prints its 
   writeFileSync(config, JSON.stringify({ version: 1, profiles: { example: { apiKey: { file: key } } } }), { mode: 0o600 });
   const result = cli("auth", "status", "--config", config);
   expect(result.status).toBe(0);
-  expect(decode(result.stdout)).toMatchObject({ profile: "example", source: "file", available: true, readOnly: true });
+  expect(decode(result.stdout)).toMatchObject({ profile: "example", source: "file", available: true, readOnly: false });
   expect(result.stdout).not.toContain("synthetic-packed-file-key");
   expect(result.stdout).not.toContain(key);
   expect(result.stdout).not.toContain(config);

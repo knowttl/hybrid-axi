@@ -22,7 +22,7 @@ No design research calls an API operation or uses a credential.
 |---|---|
 | Runtime | Node.js 22.12+, strict TypeScript, ESM, pnpm/Corepack, `axi-sdk-js`, `@toon-format/toon`, zod and Vitest, matching vectra-axi. |
 | Client | Hand-written fetch session and closed transport; generated compile-time types from pinned specs, no generated runtime client. |
-| Default policy | Named writes are guarded and disabled by default. File profiles can send passthrough writes by default. Quick-scan file/URL transmission remains an ungated read exception. |
+| Default policy | The API key's permissions decide, and profile settings only restrict. Named writes and guarded downloads keep preview and confirmation. Passthrough writes need no preview. A hosted run (`HYBRID_AXI_HOSTED=1`) keeps the earlier opt-in rules. Quick-scan file/URL transmission remains an ungated read exception. |
 | Quick scan | Read-class by explicit decision, without a write gate; help states that the sample or URL is sent to Hybrid Analysis. |
 | Sensitive artifacts | Allow guarded downloads, save bytes as provided, never extract, execute, encrypt or repackage; gzip/ZIP delivery does not promise password protection. |
 | Hunting matches | The recent-matches GET consumes delivery state and is a guarded write, including preview, execute and exact confirmation. |
@@ -107,7 +107,9 @@ Use this strict versioned envelope:
     "example": {
       "origin": "https://hybrid-analysis.com",
       "apiKey": {"env": "HYBRID_AXI_API_KEY"},
-      "writes": {"allowWrites": false, "operations": []}
+      "writes": {"allowWrites": true, "operations": ["submitUrl"]},
+      "allowDownloads": false,
+      "showSecrets": false
     }
   }
 }
@@ -124,7 +126,9 @@ Config selection is `--config`, `HYBRID_AXI_CONFIG`, then the platform default.
 Profile selection is `--profile`, `HYBRID_AXI_PROFILE`, a complete env profile, configured default, then sole profile.
 Explicit file-profile selection ignores env profile fields; incomplete env profiles fail rather than mixing credentials.
 The sole allowed origin defaults to `https://hybrid-analysis.com` and cannot be widened by flags.
-Env profiles cannot enable writes.
+`writes` and `allowDownloads` are optional restrictions, and an absent one allows.
+An absent `showSecrets` hides vendor secrets as `false` does, and only `true` shows them.
+Env profiles can write unless `HYBRID_AXI_HOSTED=1` is set, and `HYBRID_AXI_SHOW_SECRETS` is their secrets switch.
 `HYBRID_AXI_READ_ONLY=1` or `true` overrides every write allowance; accept `0` or `false` and reject other nonempty values, case-insensitively.
 Linux/macOS config uses absolute `$XDG_CONFIG_HOME/hybrid-axi/config.json`, otherwise `~/.config/hybrid-axi/config.json`.
 State uses absolute `$XDG_STATE_HOME/hybrid-axi`, otherwise `~/.local/state/hybrid-axi`.
@@ -217,10 +221,13 @@ Do not manufacture quota values, reset times or universal numeric rate limits.
 
 ## Guarded writes and artifact handling
 
-Named writes are read-only by default, including with elevated upstream keys.
-Follow vectra-axi's coordinator: hand-enabled immutable profile operation allowlist, forced read-only override, preview, exact-target confirmation and durable redacted journal.
-The coordinator snapshots the selected file profile's scope; environment profiles cannot enable writes, and host approval cannot widen that scope.
-An empty allowlist denies all guarded operations, including guarded downloads; flags cannot widen policy.
+The owner decided on 2026-12-23 that the API key's permissions decide reads and writes, and that profile settings only restrict them.
+Follow vectra-axi's coordinator: optional immutable profile restrictions, forced read-only override, preview, exact-target confirmation and durable redacted journal.
+The coordinator snapshots the selected profile's settings, and host approval cannot widen them.
+`writes.allowWrites: false` denies every named write and API passthrough write, a `writes.operations` list, including an empty one, allows only its names, with `api-write` naming the passthrough, and `allowDownloads: false` denies the guarded downloads.
+Flags cannot widen policy.
+With `HYBRID_AXI_HOSTED=1`, named writes and guarded downloads need a file profile with `writes.allowWrites: true` and the operation in `writes.operations`, as before.
+An error before the request is handed to the network is journaled as `NOT_SENT`, decided from the transport's own hand-off count.
 No server-side dry-run facility is assumed.
 
 1. Validate the operation, target, strict payload and immutable origin.

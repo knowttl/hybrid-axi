@@ -7,6 +7,7 @@ import { expect, test, vi } from "vitest";
 import { main } from "../src/cli.js";
 import { transportBindings } from "../src/catalogue.js";
 import { constructTransport } from "../src/transport-core.js";
+import { SECRETS_HIDDEN } from "../src/redact.js";
 import { fakeHttpsHybrid, fakeTransport, keyBody, quotaBody, syntheticKey, type Reply } from "./support/fake-hybrid.js";
 
 const id = "a".repeat(64) + ":120";
@@ -428,8 +429,8 @@ test.each([
   const result = await cli(["api", "get", route!, ...extra], [{ body }]);
   expect(result.code).toBe(0);
   expect(result.requests).toMatchObject([{ method: "GET", url, headers: { "api-key": syntheticKey } }]);
-  expect(result.output).toEqual({ result: { id: "synthetic", future_field: { nested: [1, "two"] },
-    nested: { client_secret: "***redacted***", echo: "***redacted***" } } });
+  expect(result.output).toEqual({ result: { id: "synthetic", future_field: { nested: [1, "two"] }, api_key: "***redacted***",
+    nested: { client_secret: "***redacted***", echo: "***redacted***" } }, help: [SECRETS_HIDDEN] });
   expect(result.stdout).not.toContain(syntheticKey);
 });
 
@@ -516,10 +517,10 @@ test("api write responses are redacted like reads", async () => {
   expect(result.stdout).not.toContain(syntheticKey);
 });
 
-test("a failed api write is reported once and never replayed", async () => {
+test("an api write answered 5xx has an unknown outcome and is never replayed", async () => {
   const result = await cli([...fileProfile, "api", "post", "submit/url", "--form", '{"url":"https://example.com","environment_id":160}'], [{ status: 503, body: { message: "Unavailable" } }], { before: writeConfig });
   expect(result.code).toBe(1);
-  expect(result.output).toMatchObject({ error: { code: "UPSTREAM_ERROR", status: 503, operation: "api post" } });
+  expect(result.output).toMatchObject({ error: { code: "OUTCOME_UNKNOWN", status: 503, operation: "api post" } });
   expect(result.requests).toHaveLength(1);
 });
 
@@ -541,8 +542,8 @@ test.each(["", "0", "false"])("HYBRID_AXI_READ_ONLY=%j leaves api writes open", 
   expect(result.requests).toMatchObject([{ method: "DELETE", url: "/api/labs/hunting/yara-rules/rule-one" }]);
 });
 
-test("an environment-only profile cannot send an api write", async () => {
-  const result = await cli(["api", "post", "submit/url", "--form", '{"url":"https://example.com"}'], []);
+test("an environment-only profile in a hosted run cannot send an api write", async () => {
+  const result = await cli(["api", "post", "submit/url", "--form", '{"url":"https://example.com"}'], [], { env: { HYBRID_AXI_HOSTED: "1" } });
   expect(result.code).toBe(1);
   expect(result.output).toMatchObject({ error: { code: "WRITES_DISABLED", operation: "api post" } });
   expect(result.requests).toHaveLength(0);
@@ -666,10 +667,11 @@ test("api get redacts vendor credential field names and keeps ordinary fields", 
   expect(result.output).toEqual({ result: { id: "synthetic", status: "active", description: "ordinary", cert_expiry: "2027-01-01", key: "ordinary-key-field",
     cookie: "***redacted***", webhook_url: "***redacted***", jaas: "***redacted***", hmac_key: "***redacted***",
     signing_key: "***redacted***", bearer: "***redacted***", jwt: "***redacted***", client_cert: "***redacted***", pem: "***redacted***",
-    notes: "***redacted***", oauth: { client_id: "***redacted***", client_secret: "***redacted***" }, owner: { client_id: "ordinary-client", name: "team", token_count: 5 } } });
+    notes: "***redacted***", oauth: { client_id: "***redacted***", client_secret: "***redacted***" }, owner: { client_id: "ordinary-client", name: "team", token_count: 5 } },
+    help: [SECRETS_HIDDEN] });
 });
 
-test.each(["key/current", "KEY/Current", "key/current?x=1", "key/current --labs"])("api get redacts the bare key field of %s", async (path) => {
+test.each(["key/current", "KEY/Current", "key/current?x=1", "key/current --labs", "key/current.", "key/current,", "key/current/suffix"])("api get redacts the bare key field of %s", async (path) => {
   const result = await cli(["api", "get", ...path.split(" "), "--full"], [{ body: { ...keyBody, key: "vendor-bare-key" } }]);
   expect(result.code, result.stdout).toBe(0);
   expect(result.stdout).not.toContain("vendor-bare-key");

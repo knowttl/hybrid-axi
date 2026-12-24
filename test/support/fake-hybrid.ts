@@ -5,7 +5,7 @@ import { constructTransport, type Credential, type OperationBinding } from "../.
 import { transportBindings } from "../../src/catalogue.js";
 import { allowFakeServer } from "./deny-network.js";
 
-export type Reply = { status?: number; body?: unknown; text?: string; bytes?: Uint8Array; headers?: Record<string, string> };
+export type Reply = { status?: number; body?: unknown; text?: string; bytes?: Uint8Array; chunks?: string[]; headers?: Record<string, string> };
 export const syntheticKey = "synthetic-secret+sentinel";
 export const keyBody = { api_key: syntheticKey, auth_level: 100, auth_level_name: "restricted", user: { id: "synthetic-user" } };
 const quotaType = { quota: { day: 100 }, used: { day: 3 }, available: { day: 97 }, quota_reached: false };
@@ -43,6 +43,15 @@ export async function fakeHttpsHybrid(replies: Reply[]) {
     requests.push({ method: request.method!, url: request.url!, headers: request.headers, body: bytes.toString("utf8"), bytes });
     const reply = replies.shift() ?? { status: 500, body: { message: "Unexpected fake request" } };
     response.writeHead(reply.status ?? 200, { "content-type": "application/json", ...reply.headers });
+    if (reply.chunks) {
+      // Separate writes reach the client as separate stream chunks.
+      for (const chunk of reply.chunks) {
+        response.write(chunk);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      response.end();
+      return;
+    }
     response.end(reply.bytes ?? reply.text ?? JSON.stringify(reply.body));
   });
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });

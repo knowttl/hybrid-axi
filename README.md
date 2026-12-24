@@ -11,7 +11,7 @@ Investigate Hybrid Analysis with bounded reads and guarded sandbox submissions; 
 Hybrid Analysis is a malware sandbox whose API includes quotas, large artifacts and consuming reads.
 Agents using the raw API must guess routes, limit responses and distinguish reads from irreversible effects.
 hybrid-axi gives agents and the humans running them bounded TOON output, verified read contracts and useful next steps.
-Named commands for sandbox submissions, YARA changes, consuming matches and selected malware downloads require explicit write policy and exact confirmation.
+Named commands for sandbox submissions, YARA changes, consuming matches and selected malware downloads preview first and need the exact confirmation, and profile settings can refuse them.
 Quick-scan file and URL commands transmit supplied data without those write gates, including under read-only policy.
 
 ## Quickstart
@@ -40,7 +40,7 @@ hybrid-axi doctor
 hybrid-axi system environments
 ```
 
-An API key alone selects a read-only environment profile; no config file is needed.
+An API key alone selects the environment profile, and no config file is needed.
 Configured home shows bounded live account and public feed context; see [startup behavior](docs/behavior.md#startup) for request limits and failure handling.
 Run `hybrid-axi home --offline` for local status without HTTP or credential-file reads.
 `setup` only prints a template; `doctor` uses API quota for up to seven reads.
@@ -67,7 +67,7 @@ To remove hooks, delete only the managed SessionStart entries and OpenCode plugi
 <!-- command-registry:start -->
 | Group | Purpose | Read/write | Reference |
 |---|---|---|---|
-| `api` | JSON reads of any API path and ungated passthrough writes | read/write | [Details](docs/commands.md#api-get) |
+| `api` | JSON reads of any API path and passthrough writes without preview | read/write | [Details](docs/commands.md#api-get) |
 | `auth` | Verify local credential availability | read | [Details](docs/commands.md#auth-status) |
 | `config` | Locate config and state | read | [Details](docs/commands.md#config-path) |
 | `doctor` | Probe credentials, quota and read access | read | [Details](docs/commands.md#doctor) |
@@ -90,9 +90,13 @@ The [generated command reference](docs/commands.md) lists every leaf, flag, defa
 
 ## Safety
 
-Named write commands are read-only by default; they require a file profile with `writes.allowWrites: true` and an exact `writes.operations` allowlist.
-Preview first, then repeat with `--execute --confirm '<exact preview confirmation>'`.
-[API passthrough writes](docs/behavior.md#api-passthrough-writes) are ungated with a file profile unless forced read-only is enabled.
+The API key's permissions decide reads and writes, and [profile settings](docs/configuration.md#profile-write-policy) only restrict them.
+`writes.allowWrites: false` refuses every write, a `writes.operations` list allows only the operations it names, and `HYBRID_AXI_READ_ONLY=1` always wins.
+`allowDownloads: false` refuses guarded downloads, which the write settings do not limit.
+Named writes and guarded downloads preview first, then repeat with `--execute --confirm '<exact preview confirmation>'`.
+[API passthrough writes](docs/behavior.md#api-passthrough-writes) need no preview and follow the same write setting as operation `api-write`.
+Secret values that Hybrid Analysis returns stay redacted unless the file profile sets `showSecrets: true` or `HYBRID_AXI_SHOW_SECRETS=true` is set for the environment profile.
+The API key and your own secret inputs are never shown.
 There are no `HYBRID_AXI_ALLOW_*` environment gates.
 Quick-scan file and URL commands are read exceptions that transmit supplied data even under read-only policy.
 Sandbox submissions can make the sample and report visible to the community.
@@ -120,7 +124,9 @@ See [profile write policy](docs/configuration.md#profile-write-policy) for how p
 | `HYBRID_AXI_ORIGIN` | Environment-profile origin; only `https://hybrid-analysis.com` is accepted | That origin |
 | `HYBRID_AXI_CONFIG` | Config file selection | Platform config above |
 | `HYBRID_AXI_PROFILE` | Named profile selection | Environment profile, configured default, then sole profile |
-| `HYBRID_AXI_READ_ONLY` | `1`/`true` refuse named and passthrough API writes. `0`/`false`/empty retain named write policy and allow passthrough writes with file profiles. Invalid values fail closed. | Unset |
+| `HYBRID_AXI_READ_ONLY` | `1`/`true` refuse named and passthrough API writes and guarded downloads. `0`/`false`/empty leave the decision to the profile and the API key. An invalid value stops every command except `--help` and `--version`. | Unset |
+| `HYBRID_AXI_SHOW_SECRETS` | `1`/`true` show vendor secret values to the environment profile, and `0`/`false` hide them. Empty counts as unset. An invalid value stops every command except `--help` and `--version`. | Unset |
+| `HYBRID_AXI_HOSTED` | Set by a hosting service to keep the earlier opt-in rules for writes and downloads. A hosted run without a `showSecrets` setting prints as release 0.1.x did, and an explicit setting is followed. An invalid value stops every command except `--help` and `--version`. | Unset |
 | `HYBRID_AXI_WRITE_LOG` | Nonblank absolute journal path | `writes.log` in state directory |
 | `XDG_CONFIG_HOME`, `XDG_STATE_HOME` | Absolute config/state bases on Linux/macOS | `~/.config`, `~/.local/state` |
 | `APPDATA`, `LOCALAPPDATA` | Absolute config/state bases on Windows | `~/AppData/Roaming`, `~/AppData/Local` |

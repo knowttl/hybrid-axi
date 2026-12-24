@@ -59,7 +59,9 @@ export function localCommand(argv: string[], store: ReturnType<typeof credential
   if (command === "auth status") return store.status(flags["--config"], flags["--profile"]);
   if (command === "setup") return {
     config: store.configPath(flags["--config"]),
-    template: { version: 1, defaultProfile: "example", profiles: { example: { origin: ORIGIN, apiKey: { env: "HYBRID_AXI_API_KEY" }, writes: { allowWrites: false, operations: [] } } } },
+    // A hosted run prints the release 0.1.x template, which turns writes off.
+    template: { version: 1, defaultProfile: "example", profiles: { example: { origin: ORIGIN, apiKey: { env: "HYBRID_AXI_API_KEY" },
+      ...store.hosted() ? { writes: { allowWrites: false, operations: [] } } : {} } } },
     help: ["Set HYBRID_AXI_API_KEY in the environment, or use an absolute private-file apiKey SecretRef",
       "Save the template at the config path with current-user ownership and private permissions", suggestion("auth status", flags["--config"], flags["--profile"])],
   };

@@ -1,18 +1,19 @@
 import { encode } from "@toon-format/toon";
 import { AxiError, runAxiCli } from "axi-sdk-js";
-import { DESCRIPTION, help, suggestion } from "./catalogue.js";
+import { DESCRIPTION, help, hostedHelp, suggestion } from "./catalogue.js";
 import { credentialStore, type CredentialContext } from "./profiles.js";
 import { commandInput, localCommand, localStatusOutput } from "./local-commands.js";
 import { createTransport } from "./transport.js";
 import { createSession } from "./session.js";
 import { TransportError } from "./transport-core.js";
 import { parseSearch, searchCommand } from "./search.js";
-import { parseReport, reportCommand } from "./reports.js";
+import { isOwnKeyRoute, parseReport, reportCommand } from "./reports.js";
 import { createWriteCoordinator } from "./writes.js";
 import { saveArtifact } from "./report-file.js";
 import { parseSubmission, quickScanCommand } from "./submissions.js";
 import { huntingRead, huntingView, parseHunting } from "./hunting.js";
 import { setupHooks } from "./setup.js";
+import { callerSecrets, redactCredentialFields, SECRETS_HIDDEN } from "./redact.js";
 
 export async function main(argv = process.argv.slice(2), options: {
   credentials?: CredentialContext;
@@ -23,11 +24,15 @@ export async function main(argv = process.argv.slice(2), options: {
   const store = credentialStore(options.credentials);
   let selectors: { config?: string; profile?: string } = {};
   let localStatus = false;
+  // A hosted run prints the help text of release 0.1.x. An invalid HYBRID_AXI_HOSTED still lets help answer.
+  const helpText = <T>(value: T): T => {
+    try { return store.hosted() ? hostedHelp(value) as T : value; } catch { return value; }
+  };
   await runAxiCli({
     description: DESCRIPTION,
     argv: ["scaffold"],
     topLevelHelp: "",
-    home: async () => help(),
+    home: async () => helpText(help()),
     stdout: { write: (chunk) => (options.stdout ?? process.stdout).write(store.redactor.text(chunk)) },
     formatError: (error) => ({
       output: `${encode(store.redactor.value(localStatus
@@ -43,66 +48,95 @@ export async function main(argv = process.argv.slice(2), options: {
     }),
     commands: {
       scaffold: async () => {
+        // Output hides vendor secret values unless the profile shows them, and says once how to show them.
+        // The notice follows the printed output, so it is decided here and not where a value was marked.
+        const present = (mode: "hide" | "show" | "legacy", value: unknown): Record<string, unknown> => {
+          store.redactor.hidden = false;
+          const result = (mode === "show" ? store.redactor.shown(value) : store.redactor.print(value)) as Record<string, unknown>;
+          if (mode !== "hide" || !store.redactor.hidden) return result;
+          return { ...result, help: [...Array.isArray(result.help) ? result.help as unknown[] : [], SECRETS_HIDDEN] };
+        };
+        const reader = () => {
+          const loaded = store.load(selectors.config);
+          const profile = store.select(loaded.config, selectors.profile, selectors.config);
+          const credential = store.credentials(profile);
+          const mode = store.secretMode(profile);
+          store.redactor.legacy = mode === "legacy";
+          const show = mode === "show";
+          const transport = (options.createTransport ?? createTransport)({ ...credential, redact: (value) => store.redactor.payload(value),
+            reveal: (value) => show ? store.redactor.shown(value) : store.redactor.mark(value) });
+          const secrets = { show, legacy: mode === "legacy" };
+          return { transport, secrets, output: (value: unknown) => present(mode, value) };
+        };
+        if (!argv.includes("--help")) {
+          // home and auth status report a local failure in their status shape, as release 0.1.x did.
+          try { store.checkSwitches(); }
+          catch (error) { localStatus = !argv.length || argv[0] === "home" || argv[0] === "auth" && argv[1] === "status"; throw error; }
+        }
         if (argv[0] === "setup" && argv[1] === "hooks") return setupHooks(argv);
         const hunting = parseHunting(argv);
         if (hunting) {
           selectors = { config: hunting.flags["--config"], profile: hunting.flags["--profile"] };
-          if (hunting.help) return hunting.help;
+          if (hunting.help) return helpText(hunting.help);
           if (hunting.entry.effect === "write") {
             const coordinator = (options.createWriteCoordinator ?? createWriteCoordinator)(selectors, options.credentials);
             const result = await coordinator.run(hunting.entry.operation, hunting.body, {
               execute: Boolean(hunting.flags["--execute"]), dryRun: Boolean(hunting.flags["--dry-run"]),
               confirm: hunting.flags["--confirm"], intentId: hunting.flags["--intent-id"],
             });
-            if (result.kind !== "success") return { experimental: true, ...result };
+            if (coordinator.mode !== "legacy") store.redactor.addCaller(callerSecrets(hunting.body));
+            if (result.kind !== "success") return present(coordinator.mode, { experimental: true, ...result });
             const view = huntingView(result.response, hunting.flags, hunting.entry.operation === "huntingMatches");
-            return { experimental: true, ...result, response: view.value,
+            return present(coordinator.mode, { experimental: true, ...result, response: view.value,
               ...(Array.isArray(view.value) ? { count: view.value.length, ...(view.value.length ? {} : { message: "0 undelivered matches returned" }) } : {}),
-              help: [...result.help, ...(view.guidance.help ?? [])] };
+              help: [...result.help, ...(view.guidance.help ?? [])] });
           }
           store.readOnly();
-          const loaded = store.load(selectors.config);
-          const profile = store.select(loaded.config, selectors.profile, selectors.config);
-          const credential = store.credentials(profile);
-          const transport = (options.createTransport ?? createTransport)({ ...credential, redact: (value) => store.redactor.payload(value) });
-          return store.redactor.payload(await huntingRead(hunting, transport)) as Record<string, unknown>;
+          const { transport, output } = reader();
+          return output(await huntingRead(hunting, transport));
         }
         const submission = parseSubmission(argv);
         if (submission) {
           selectors = { config: submission.flags["--config"], profile: submission.flags["--profile"] };
-          if (submission.help) return submission.help;
+          if (submission.help) return helpText(submission.help);
           if (submission.entry.effect === "write") {
             const coordinator = (options.createWriteCoordinator ?? createWriteCoordinator)(selectors, options.credentials);
-            return store.redactor.payload(await coordinator.run(submission.entry.operation, submission.body, {
+            const result = await coordinator.run(submission.entry.operation, submission.body, {
               execute: Boolean(submission.flags["--execute"]), dryRun: Boolean(submission.flags["--dry-run"]),
               confirm: submission.flags["--confirm"], intentId: submission.flags["--intent-id"],
-            })) as Record<string, unknown>;
+            });
+            if (coordinator.mode !== "legacy") store.redactor.addCaller(callerSecrets(submission.body));
+            return present(coordinator.mode, result);
           }
           store.readOnly();
-          const loaded = store.load(selectors.config);
-          const profile = store.select(loaded.config, selectors.profile, selectors.config);
-          const credential = store.credentials(profile);
-          const transport = (options.createTransport ?? createTransport)({ ...credential, redact: (value) => store.redactor.payload(value) });
+          const { transport, output } = reader();
           const result = await quickScanCommand(submission, transport);
           if (submission.command === "quick-scan wait" && result.complete === false) process.exitCode = 1;
-          return store.redactor.payload(result) as Record<string, unknown>;
+          return output(result);
         }
         const report = parseReport(argv);
         if (report) {
           selectors = { config: report.flags["--config"], profile: report.flags["--profile"] };
-          if (report.help) return report.help;
+          if (report.help) return helpText(report.help);
           if (report.passthrough) {
             if (store.readOnly()) throw new TransportError({ code: "WRITES_DISABLED", message: "HYBRID_AXI_READ_ONLY refuses API writes", operation: report.command });
             const loaded = store.load(selectors.config);
             const profile = store.select(loaded.config, selectors.profile, selectors.config);
-            if (profile.source === "env-profile") {
-              throw new TransportError({ code: "WRITES_DISABLED", message: "Environment profiles cannot send API writes; select a file profile", operation: report.command },
-                [suggestion("profile list", selectors.config)]);
+            const refusal = store.writeRefusal(profile, report.command, "api");
+            if (refusal) {
+              throw new TransportError({ code: refusal.code, message: refusal.message, operation: report.command },
+                profile.source === "env-profile" ? [suggestion("profile list", selectors.config)] : refusal.help);
             }
             const credential = store.credentials(profile);
-            const transport = (options.createTransport ?? createTransport)({ ...credential, redact: (value) => store.redactor.payload(value) });
+            const mode = store.secretMode(profile);
+            store.redactor.legacy = mode === "legacy";
+            const sent = report.passthrough.body;
+            if (mode !== "legacy") store.redactor.addCaller(callerSecrets(typeof sent === "string" ? JSON.parse(sent) : sent));
+            const transport = (options.createTransport ?? createTransport)({ ...credential, redact: (value) => store.redactor.payload(value),
+              vendorText: (text) => store.redactor.callerText(text), reveal: (value) => mode === "show" ? store.redactor.shown(value) : store.redactor.mark(value) });
             const response = await transport.passthrough(report.passthrough);
-            return store.redactor.payload({ method: report.passthrough.method, path: report.passthrough.path, status: response.status, result: response.body }) as Record<string, unknown>;
+            const result = mode !== "legacy" && isOwnKeyRoute(report.passthrough.path) ? redactCredentialFields(response.body, true) : response.body;
+            return present(mode, { method: report.passthrough.method, path: report.passthrough.path, status: response.status, result });
           }
           if (report.guarded) {
             const writes = (options.createWriteCoordinator ?? createWriteCoordinator)(selectors, options.credentials);
@@ -119,24 +153,18 @@ export async function main(argv = process.argv.slice(2), options: {
             }
           }
           store.readOnly();
-          const loaded = store.load(selectors.config);
-          const profile = store.select(loaded.config, selectors.profile, selectors.config);
-          const credential = store.credentials(profile);
-          const transport = (options.createTransport ?? createTransport)({ ...credential, redact: (value) => store.redactor.payload(value) });
-          const result = await reportCommand(report, transport);
+          const { transport, secrets, output } = reader();
+          const result = await reportCommand(report, transport, secrets);
           if (["report batch", "report wait"].includes(report.command) && result.complete === false) process.exitCode = 1;
-          return store.redactor.payload(result) as Record<string, unknown>;
+          return output(result);
         }
         const search = parseSearch(argv);
         if (search) {
           selectors = { config: search.flags["--config"], profile: search.flags["--profile"] };
-          if (search.help) return search.help;
+          if (search.help) return helpText(search.help);
           store.readOnly();
-          const loaded = store.load(selectors.config);
-          const profile = store.select(loaded.config, selectors.profile, selectors.config);
-          const credential = store.credentials(profile);
-          const transport = (options.createTransport ?? createTransport)({ ...credential, redact: (value) => store.redactor.payload(value) });
-          return store.redactor.payload(await searchCommand(search, transport)) as Record<string, unknown>;
+          const { transport, output } = reader();
+          return output(await searchCommand(search, transport));
         }
         const { command, flags } = commandInput(argv);
         localStatus = command === "home" || command === "auth status";
@@ -160,7 +188,7 @@ export async function main(argv = process.argv.slice(2), options: {
           const transport = (options.createTransport ?? createTransport)({ ...credential, redact: (value) => store.redactor.payload(value) });
           return { profile: profile.name, ...await createSession(transport)[command]() };
         }
-        const result = localCommand(argv, store);
+        const result = helpText(localCommand(argv, store));
         return store.redactor.value(localStatus ? localStatusOutput(result, selectors.config, selectors.profile) : result) as Record<string, unknown>;
       },
     },

@@ -1,9 +1,13 @@
 import { z } from "zod";
 import { multipartBody } from "./uploads.js";
 import { ResponseDiagnostics } from "./response-diagnostics.js";
+import { cut } from "./redact.js";
 
 export const HYBRID_ORIGIN = "https://hybrid-analysis.com";
-export type Credential = Readonly<{ apiKey: string; redact: (value: unknown) => unknown }>;
+// redact keeps errors and headers strict. reveal, when given, redacts successful answers.
+// vendorText, when given, also hides the caller's inputs in the vendor's error message of a write.
+export type Credential = Readonly<{ apiKey: string; redact: (value: unknown) => unknown; reveal?: (value: unknown) => unknown;
+  vendorText?: (text: string) => string }>;
 export type OperationBinding = Readonly<{
   method: "GET" | "POST" | "DELETE";
   path: string;
@@ -56,7 +60,7 @@ export function constructTransport(options: { credential: Credential; origin?: s
   now?: () => number;
   consumeWriteAuthorization?: (authorization: unknown, request: { operation: string; method: string; url: string; body?: string }) => boolean;
 }): Transport & { prepare(operation: string, options?: RequestOptions): PreparedRequest; passthrough(write: PassthroughWrite): ReturnType<Transport["request"]>;
-  read(path: string, query?: string): ReturnType<Transport["request"]> } {
+  read(path: string, query?: string): ReturnType<Transport["request"]>; handoffs(): number } {
   const fail = (code: string, message: string, operation = "transport", details = {}, help: readonly string[] = []): never => {
     throw new TransportError({ code, message, operation, ...details }, help);
   };
@@ -64,13 +68,14 @@ export function constructTransport(options: { credential: Credential; origin?: s
     fail("CONFIG_INVALID", "Use the reviewed HTTPS origin with TLS verification enabled");
   }
   const { apiKey, redact } = options.credential;
+  const reveal = options.credential.reveal ?? redact;
   if (!apiKey || /[\s\x00-\x1f\x7f;,]/u.test(apiKey)) {
     fail("CONFIG_INVALID", "API key must be nonempty and contain no whitespace, controls or header delimiters");
   }
   const bindings = Object.fromEntries(Object.entries(dependencies.bindings).map(([id, binding]) => [id, { ...binding }]));
   const now = dependencies.now ?? performance.now.bind(performance);
   const deadline = now() + 20_000;
-  let requests = 0, jsonBytes = 0, downloadBytes = 0;
+  let requests = 0, jsonBytes = 0, downloadBytes = 0, handoffs = 0;
   let keyLevel: string | undefined;
 
   function destination(operation: string, binding: OperationBinding, input: RequestOptions): URL {
@@ -212,6 +217,7 @@ export function constructTransport(options: { credential: Credential; origin?: s
       const timer = setTimeout(cancel, remaining);
       let rateLimits: Record<string, unknown> | undefined;
       try {
+        handoffs++;
         const response = await dependencies.fetch(url, {
           method: reviewed.method, headers: { "api-key": apiKey, "user-agent": "hybrid-axi", accept: reviewed.download ? "*/*" : "application/json",
             ...(reviewed.download ? { "accept-encoding": "identity" } : {}),
@@ -230,7 +236,7 @@ export function constructTransport(options: { credential: Credential; origin?: s
         for (const name of ["Api-Version", "Webservice-Version", "Retry-After", "RateLimit", "RateLimit-Policy",
           "RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"]) {
           const value = response.headers.get(name);
-          if (value !== null) rateLimits[name] = { value: String(redact(value)).slice(0, 1000) };
+          if (value !== null) rateLimits[name] = { value: cut(String(redact(value)), 1000) };
         }
         if (response.status >= 300 && response.status < 400) {
           await response.body?.cancel();
@@ -271,6 +277,21 @@ export function constructTransport(options: { credential: Credential; origin?: s
             }
           }
           const details = { status: response.status, ...(retryAfter !== undefined ? { retryAfter } : {}) };
+          let vendorMessage: string | undefined;
+          try {
+            const body: unknown = JSON.parse(new TextDecoder().decode(raw));
+            if (body && typeof body === "object" && "message" in body && typeof body.message === "string" && body.message.trim()) {
+              vendorMessage = cut((options.credential.vendorText ?? String)(String(redact(body.message))).replace(/[\x00-\x1f\x7f]/g, " "), 1000);
+            }
+          } catch { /* HTML and malformed failures do not expose raw bodies. */ }
+          // A write answered 5xx may have been applied, and a write answered 401 or 403 was refused before it changed anything.
+          if (reviewed.effect === "write" && !reviewed.download) {
+            if (response.status >= 500) fail("OUTCOME_UNKNOWN", "Operation may have succeeded; never replay this intent", operation, details);
+            if (response.status === 401 || response.status === 403) {
+              fail(response.status === 401 ? "AUTH_REQUIRED" : "PERMISSION_DENIED", `The write was refused and nothing changed${vendorMessage ? `. Hybrid Analysis said: ${vendorMessage}` : ""}`,
+                operation, details, response.status === 401 ? ["Run hybrid-axi auth status"] : []);
+            }
+          }
           if (response.status === 401) fail("AUTH_REQUIRED", "API authentication failed", operation, details, ["Run hybrid-axi auth status"]);
           if (response.status === 403 && reviewed.download) {
             if (keyLevel === undefined && bindings["key.current"]) {
@@ -286,20 +307,17 @@ export function constructTransport(options: { credential: Credential; origin?: s
           }
           if (response.status === 403) fail("PERMISSION_DENIED", "API operation denied for this key", operation, details);
           if (response.status === 429) fail("RATE_LIMITED", "API rate limit reached", operation, details, ["Wait for the reported retry interval before a new invocation"]);
-          let message = "Upstream API request failed";
+          const message = vendorMessage ?? "Upstream API request failed";
           let validationErrors: unknown;
           try {
             const body: unknown = JSON.parse(new TextDecoder().decode(raw));
-            if (body && typeof body === "object" && "message" in body && typeof body.message === "string" && body.message.trim()) {
-              message = String(redact(body.message)).replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 1000);
-            }
             if (body && typeof body === "object" && "validation_errors" in body) {
               // Redact before truncating so a cut credential cannot escape the registry.
               let nodes = 100, characters = 8000;
               const bounded = (value: unknown, depth = 0): unknown => {
                 if (--nodes < 0 || depth > 4 || characters <= 0) return "[truncated]";
                 if (typeof value === "string") {
-                  const text = value.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, Math.min(1000, characters));
+                  const text = cut(value.replace(/[\x00-\x1f\x7f]/g, " "), Math.min(1000, characters));
                   characters -= text.length;
                   return text;
                 }
@@ -334,7 +352,7 @@ export function constructTransport(options: { credential: Credential; origin?: s
           const level = (decoded.data as { auth_level_name?: unknown }).auth_level_name;
           keyLevel = typeof level === "string" && ["restricted", "default", "elevated", "super"].includes(level) ? level : undefined;
         }
-        return { status: response.status, body: reviewed.download ? decoded.data : redact(decoded.data), rateLimits };
+        return { status: response.status, body: reviewed.download ? decoded.data : reveal(decoded.data), rateLimits };
       } catch (error) {
         if (error instanceof TransportError) {
           if (rateLimits !== undefined) error.error.rateLimits = rateLimits;
@@ -351,5 +369,5 @@ export function constructTransport(options: { credential: Credential; origin?: s
     }
   }
 
-  return { prepare, request, passthrough, read };
+  return { prepare, request, passthrough, read, handoffs: () => handoffs };
 }

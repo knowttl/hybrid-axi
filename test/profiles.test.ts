@@ -105,7 +105,9 @@ test.each([
   const profile = store.select(store.load(path).config, flag);
   expect(profile).toMatchObject({ name, source, origin: ORIGIN });
   expect(store.credentials(profile)).toEqual({ apiKey: source === "env-profile" ? "synthetic-env" : "synthetic-configured" });
-  expect(store.effectiveReadOnly(profile)).toBe(source === "env-profile");
+  expect(store.effectiveReadOnly(profile)).toBe(false);
+  const hostedStore = credentialStore({ env: { ...env, SYNTHETIC_FILE_KEY: "synthetic-configured", HYBRID_AXI_HOSTED: "1" }, home: directory });
+  expect(hostedStore.effectiveReadOnly(hostedStore.select(hostedStore.load(path).config, flag))).toBe(source === "env-profile");
 });
 
 test("sole profile defaults apiKey to the exact supported environment name", () => {
@@ -171,7 +173,7 @@ test("private UTF-8 secret file removes BOM and trailing whitespace", () => {
   const store = credentialStore({ env: {} });
   const path = config({ example: { apiKey: { file: key } } });
   expect(store.credentials(store.select(store.load(path).config))).toEqual({ apiKey: "synthetic-file-key" });
-  expect(store.status(path)).toMatchObject({ source: "file", available: true, readOnly: true });
+  expect(store.status(path)).toMatchObject({ source: "file", available: true, readOnly: false });
 });
 
 test("auth status reports only the secret source kind for an env ref", () => {
@@ -187,7 +189,8 @@ test("auth status reports only the secret source kind for a file ref", () => {
   writeFileSync(key, "synthetic-file-key", { mode: 0o600 });
   const path = config({ example: { apiKey: { file: key } } });
   const status = credentialStore({ env: {}, home: directory }).status(path);
-  expect(status).toEqual({ profile: "example", source: "file", available: true, origin: ORIGIN, readOnly: true });
+  expect(status).toEqual({ profile: "example", source: "file", available: true, origin: ORIGIN, readOnly: false });
+  expect(credentialStore({ env: { HYBRID_AXI_HOSTED: "1" }, home: directory }).status(path)).toMatchObject({ readOnly: true });
   expect(JSON.stringify(status)).not.toContain(key);
   expect(JSON.stringify(status)).not.toContain(path);
 });

@@ -4,6 +4,7 @@ import { isAbsolute, join, win32 } from "node:path";
 import { z } from "zod";
 import { credentialStore, type CredentialContext } from "./profiles.js";
 import { privateFiles } from "./private-file.js";
+import { callerSecrets } from "./redact.js";
 import { constructTransport, TransportError, type OperationBinding, type RequestOptions, type Transport } from "./transport-core.js";
 
 // Domain definitions own strict input schemas, exact target selectors, warnings
@@ -56,7 +57,8 @@ const auditRecord = z.strictObject({
 }).superRefine((record, context) => {
   const validOutcome = record.result === "SUCCESS" ? record.status !== undefined && record.status >= 200 && record.status < 300
     : record.result === "FAILED" ? record.status !== undefined && record.status >= 300
-      : (record.result === "NOT_SENT" || record.result === "OUTCOME_UNKNOWN") && record.status === undefined;
+      : record.result === "OUTCOME_UNKNOWN" ? record.status === undefined || record.status >= 500
+        : record.result === "NOT_SENT" && record.status === undefined;
   if ((record.kind === "intent" ? record.status !== undefined || record.result !== undefined : !validOutcome)
     || record.idChange !== undefined && (record.kind !== "outcome" || record.result !== "SUCCESS")) {
     context.addIssue({ code: "custom", message: "Invalid journal record" });
@@ -74,11 +76,15 @@ export function constructWriteCoordinator(options: WriteCoordinatorOptions, depe
 }) {
   options = { ...options };
   const store = credentialStore(dependencies.credentials);
-  const profile = store.select(store.load(options.config).config, options.profile);
+  const selected = store.select(store.load(options.config).config, options.profile);
   const forced = store.readOnly() || options.readOnly === true;
-  const scope = Object.freeze({ profile: profile.name, origin: profile.origin,
-    allowWrites: profile.source !== "env-profile" && profile.writes.allowWrites,
-    operations: Object.freeze([...profile.writes.operations]) });
+  const writes = selected.writes && Object.freeze({ ...selected.writes,
+    ...(selected.writes.operations ? { operations: Object.freeze([...selected.writes.operations]) } : {}) });
+  const profile = Object.freeze({ ...selected, writes });
+  // Answers follow the profile's secrets switch. Previews and errors stay strict.
+  const mode = store.secretMode(selected);
+  store.redactor.legacy = mode === "legacy";
+  const scope = Object.freeze({ profile: profile.name, origin: profile.origin, allowWrites: writes?.allowWrites, operations: writes?.operations });
   const definitions = Object.fromEntries(Object.entries(dependencies.operations).map(([name, definition]) =>
     [name, { ...definition, warnings: [...(definition.warnings ?? [])], readBackHelp: [...definition.readBackHelp] }]));
   const bindings = Object.fromEntries(Object.entries(dependencies.bindings).map(([name, binding]) => [name, { ...binding }]));
@@ -93,7 +99,8 @@ export function constructWriteCoordinator(options: WriteCoordinatorOptions, depe
   let transport: ReturnType<typeof constructTransport> | undefined;
   const authorizations = new WeakMap<object, string>();
   function sender() {
-    return transport ??= constructTransport({ credential: { ...store.credentials(profile), redact: (value) => store.redactor.payload(value) }, origin: scope.origin }, {
+    return transport ??= constructTransport({ credential: { ...store.credentials(selected), redact: (value) => store.redactor.payload(value),
+      vendorText: (text) => store.redactor.callerText(text), reveal: (value) => mode === "show" ? store.redactor.shown(value) : store.redactor.mark(value) }, origin: scope.origin }, {
       bindings, fetch: dependencies.fetch,
       consumeWriteAuthorization(authorization, request) {
         if (!authorization || typeof authorization !== "object") return false;
@@ -149,6 +156,7 @@ export function constructWriteCoordinator(options: WriteCoordinatorOptions, depe
   }
 
   async function run(operation: string, input: unknown, flags: MutationOptions = {}) {
+    if (mode !== "legacy") store.redactor.addCaller(callerSecrets(input));
     flags = { ...flags };
     const definition = Object.hasOwn(definitions, operation) ? definitions[operation] : undefined;
     if (!definition || bindings[operation]?.effect !== "write") fail("OPERATION_BLOCKED", "Operation has no reviewed write binding", operation);
@@ -163,9 +171,11 @@ export function constructWriteCoordinator(options: WriteCoordinatorOptions, depe
       fail("VALIDATION_ERROR", "An exact write target is required", operation);
     }
     if (flags.execute && flags.dryRun) fail("VALIDATION_ERROR", "--execute and --dry-run are mutually exclusive", operation);
+    const kind = bindings[operation]?.download === true ? "download" : "named";
     const enforce = () => {
-      if (forced || store.readOnly() || !scope.allowWrites) fail("WRITES_DISABLED", "Writes are disabled for the selected profile", operation);
-      if (!scope.operations.includes(operation)) fail("OPERATION_NOT_WRITABLE", "Operation is outside the configured write scope", operation);
+      if (forced) fail("WRITES_DISABLED", "Writes are disabled for the selected profile", operation);
+      const refusal = store.writeRefusal(profile, operation, kind);
+      if (refusal) fail(refusal.code, refusal.message, operation, refusal.help);
     };
     enforce();
     const connection = sender();
@@ -197,28 +207,44 @@ export function constructWriteCoordinator(options: WriteCoordinatorOptions, depe
       ...(idChange ? { idChange } : {}),
       time: new Date().toISOString(), ...(result === undefined ? {} : { result }), ...(status === undefined ? {} : { status }) }, help);
     append("intent");
+    const notSent = (error: unknown): never => {
+      append("outcome", "NOT_SENT");
+      const unsent = kind === "download" ? "The download was not sent" : "The write was not sent";
+      if (error instanceof TransportError) {
+        throw new TransportError(store.redactor.payload({ ...error.error, message: `${error.error.message}. ${unsent}`, auditId }) as TransportError["error"],
+          store.redactor.payload([...error.help]) as string[]);
+      }
+      return fail("NOT_SENT", `Operation failed before it was sent. ${unsent}`, operation, [], auditId);
+    };
     try {
-      const fresh = await definition!.current?.(reader, structuredClone(data));
+      const fresh = await definition!.current?.(reader, structuredClone(data)).catch((error: unknown) => {
+        // The re-read reached the network, so its own outcome text would misstate the write.
+        const code = error instanceof TransportError ? error.error.code : "UNKNOWN";
+        return fail("NOT_SENT", `Reading the target again before sending failed with ${code}`, operation, help, auditId);
+      });
       if (canonical(fresh?.state ?? null) !== state) fail("PREVIEW_CHANGED", "Target changed after preview; review it again", operation, help, auditId);
       enforce();
-    } catch (error) { append("outcome", "NOT_SENT"); throw error; }
+    } catch (error) { notSent(error); }
     const authorization = Object.freeze({});
     authorizations.set(authorization, canonical(identity));
     let response: Awaited<ReturnType<Transport["request"]>>;
+    const handedOff = connection.handoffs();
     try { response = await connection.request(operation, { ...request, retry: false, authorization }); }
     catch (error) {
+      // The sink counts each request it hands to the network, so this one fact decides "not sent".
+      if (connection.handoffs() === handedOff) notSent(error);
       const upstream = error instanceof TransportError ? error : undefined;
       const status = upstream?.error.status;
-      const unknown = status === undefined;
+      const unknown = status === undefined || upstream!.error.code === "OUTCOME_UNKNOWN";
       append("outcome", unknown ? "OUTCOME_UNKNOWN" : status >= 200 && status < 300 ? "SUCCESS" : "FAILED", status);
-      if (unknown) fail("OUTCOME_UNKNOWN", "Operation may have succeeded; never replay this intent", operation, help, auditId);
+      if (status === undefined) fail("OUTCOME_UNKNOWN", "Operation may have succeeded; never replay this intent", operation, help, auditId);
       throw new TransportError(store.redactor.payload({ ...upstream!.error, auditId }) as TransportError["error"],
         store.redactor.payload([...upstream!.help, ...help]) as string[]);
     } finally { authorizations.delete(authorization); }
     const idChange = definition!.idChange?.(data, response.body);
     append("outcome", "SUCCESS", response.status, idChange);
     return { kind: "success" as const, preview, auditId, status: response.status,
-      ...(idChange ? { idChange: store.redactor.payload(idChange) } : {}), response: store.redactor.payload(response.body), help };
+      ...(idChange ? { idChange: store.redactor.payload(idChange) } : {}), response: response.body, help };
   }
-  return { scope, run };
+  return { scope, mode, run };
 }

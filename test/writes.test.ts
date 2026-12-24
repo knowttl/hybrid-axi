@@ -64,8 +64,9 @@ test.each([
   } finally { await fake.close(); }
 });
 
-test("an environment profile cannot enable writes", async () => {
+test("an environment profile in a hosted run cannot enable writes", async () => {
   env.HYBRID_AXI_API_KEY = syntheticKey;
+  env.HYBRID_AXI_HOSTED = "1";
   const fake = await fakeHttpsHybrid([]);
   try {
     await expect(coordinator(fake.fetch).run("synthetic-write", input, { execute: true })).rejects.toMatchObject({ error: { code: "WRITES_DISABLED" } });

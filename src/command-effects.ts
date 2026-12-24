@@ -19,11 +19,17 @@ export function commandEffect(command: string): CommandEffect {
   return effect === "read" ? "read" : "write";
 }
 
+// api get sends only GET, and api post, put, patch and delete send their own method.
+// No other method is accepted, and an unknown one would be a write.
+export const RAW_METHODS: Readonly<Record<string, CommandEffect>> = Object.freeze({ GET: "read", POST: "write", PUT: "write", PATCH: "write", DELETE: "write" });
+
 export function commandEffectsDocument(): string {
   return `${JSON.stringify({
     generatedBy: "scripts/generate-docs.ts",
     tool: "hybrid-axi",
     effects: { read: "Reads Hybrid Analysis data only", write: "Can change Hybrid Analysis state or download artifacts", local: "Makes no Hybrid Analysis request" },
+    unknown: "write",
+    rawMethods: RAW_METHODS,
     commands: Object.keys(catalogue).sort((a, b) => a.localeCompare(b, "en")).map((command) => ({
       command, effect: commandEffect(command),
       ...(command === "report file" ? { note: "Report formats are reads that save a local file. bin, dropped-files and memory are guarded downloads. Labelled write because one label covers every type." } : {}),

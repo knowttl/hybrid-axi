@@ -6,6 +6,14 @@
     "write": "Can change Hybrid Analysis state or download artifacts",
     "local": "Makes no Hybrid Analysis request"
   },
+  "unknown": "write",
+  "rawMethods": {
+    "GET": "read",
+    "POST": "write",
+    "PUT": "write",
+    "PATCH": "write",
+    "DELETE": "write"
+  },
   "commands": [
     {
       "command": "api delete",
