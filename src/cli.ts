@@ -163,7 +163,7 @@ export async function main(argv = process.argv.slice(2), options: {
             }
           }
           store.readOnly();
-          const { transport, secrets, output } = reader(report.rawRead?.path);
+          const { transport, secrets, output } = reader(report.operation === "key.current" ? "/api/v2/key/current" : report.rawRead?.path);
           const result = await reportCommand(report, transport, secrets);
           if (["report batch", "report wait"].includes(report.command) && result.complete === false) process.exitCode = 1;
           return output(result);

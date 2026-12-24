@@ -634,9 +634,11 @@ test("an own-key route hides its fields with the plain placeholder, so the outpu
   const body = { key: syntheticKey, api_key: syntheticKey, token: "synthetic-vendor-token", user: { email: "synthetic@example.invalid" },
     note: "-----BEGIN PRIVATE KEY-----", full: "-----BEGIN PRIVATE KEY-----abc-----END PRIVATE KEY-----",
     inside: "before -----BEGIN PRIVATE KEY-----abc-----END PRIVATE KEY----- after", auth_level_name: "default" };
-  for (const argv of [["api", "get", "key/current"], ["api", "get", "key/current/extra"], ["api", "get", "/api/v2/key/current"], ["api", "post", "key/current"]]) {
-    const hidden = await cli(argv, [{ body }], {}, "open");
-    const shown = await cli(argv, [{ body }], {}, "shown");
+  const routes = [["api", "get", "key/current"], ["api", "get", "key/current/extra"], ["api", "get", "/api/v2/key/current"], ["api", "post", "key/current"]];
+  for (const [argv, level] of routes.flatMap((route) => ["default", body.full, body.inside].map((name) => [route, name] as const))) {
+    const answer = { ...body, auth_level_name: level };
+    const hidden = await cli(argv, [{ body: answer }], {}, "open");
+    const shown = await cli(argv, [{ body: answer }], {}, "shown");
     expect(hidden.code, hidden.stdout).toBe(0);
     expect(hidden.stdout, argv.join(" ")).not.toContain(SECRETS_HIDDEN.slice(0, 40));
     expect(hidden.stdout, argv.join(" ")).toBe(shown.stdout);
