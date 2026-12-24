@@ -224,6 +224,18 @@ test.each(["id", "payload", "count", "timestamp"])("changed %s invalidates exact
     expect(fake.requests.every((request) => request.method === "GET" && request.url.startsWith("/api/labs/hunting/yara-rules/"))).toBe(true);
   });
 });
+test.each([
+  ["comes", rule, { ...rule, password: "vendor-value" }],
+  ["goes", { ...rule, nested: [{ token: "vendor-value" }] }, { ...rule, nested: [{}] }],
+])("a hidden field that %s after the preview aborts the deletion", async (_change, before, after) => {
+  await withFake([{ body: before }, { body: before }, { body: after }], async (fake) => {
+    const argv = ["hunting", "yara", "delete", "rule-1"];
+    const confirm = confirmation(await invoke(argv, fake.fetch));
+    const result = await invoke([...argv, "--execute", "--confirm", confirm], fake.fetch);
+    expect(result.output).toMatchObject({ error: { code: "PREVIEW_CHANGED" } });
+    expect(fake.requests.every((request) => request.method === "GET")).toBe(true);
+  });
+});
 test("changed YARA state aborts deletion before its write and records NOT_SENT", async () => {
   await withFake([{ body: rule }, { body: rule }, { body: { ...rule, active: false } }], async (fake) => {
     const argv = ["hunting", "yara", "delete", "rule-1"];

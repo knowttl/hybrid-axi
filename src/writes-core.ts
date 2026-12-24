@@ -4,7 +4,7 @@ import { isAbsolute, join, win32 } from "node:path";
 import { z } from "zod";
 import { credentialStore, type CredentialContext } from "./profiles.js";
 import { privateFiles } from "./private-file.js";
-import { callerSecrets } from "./redact.js";
+import { callerSecrets, HIDDEN, REDACTED } from "./redact.js";
 import { constructTransport, TransportError, type OperationBinding, type RequestOptions, type Transport } from "./transport-core.js";
 
 // Domain definitions own strict input schemas, exact target selectors, warnings
@@ -41,7 +41,8 @@ function canonical(value: unknown): string {
   };
   try {
     // First enforce JSON semantics, including toJSON, before ordering keys.
-    return JSON.stringify(normalize(JSON.parse(JSON.stringify(value))));
+    // JSON drops a symbol, so a hidden value stands as its text and a field that comes or goes still counts.
+    return JSON.stringify(normalize(JSON.parse(JSON.stringify(value, (_key, item: unknown) => item === HIDDEN ? REDACTED : item))));
   } catch {
     throw new TransportError({ code: "VALIDATION_ERROR", message: "Write input and state must be JSON serializable", operation: "writes" });
   }
