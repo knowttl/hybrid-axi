@@ -142,7 +142,7 @@ const valueSpans = (pattern: RegExp) => (text: string): Place[] =>
   [...text.matchAll(pattern)].map(({ 0: match, 1: prefix, index }) => [index + prefix!.length, index + match.length]);
 
 const PATTERNS = [privateKeySpans, valueSpans(/(\bAccountKey=)[^;\s]+/gi), valueSpans(/([?&]sig=)[^&\s]+/gi)] as const;
-// Release 0.1.x searched in this order, and a hosted run without showSecrets keeps it.
+// Release 0.1.x searched in this order, and a hosted run that does not show secrets keeps it.
 const LEGACY_PATTERNS = [privateKeySpans, jwtSpans, ...PATTERNS.slice(1)] as const;
 
 // Stands for hidden text in the rules that search next. It has the length of that text, so every place they find is a place in the original.
@@ -266,7 +266,7 @@ export class SecretRedactor {
   private readonly legacySecrets = new Set<string>();
   // Set when a vendor value was replaced, so a read can say how to show it.
   hidden = false;
-  // A hosted run without showSecrets drops every user and api_key field and hides at least what release 0.1.x hid.
+  // A hosted run that does not show secrets drops every user and api_key field and hides at least what release 0.1.x hid.
   legacy = false;
 
   // Every spelling of the key that one or two encoders make, such as a percent-encoded

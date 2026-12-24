@@ -51,10 +51,7 @@ export async function main(argv = process.argv.slice(2), options: {
         // The notice follows the printed output, so it is decided here and not where a value was marked.
         const present = (mode: "hide" | "show" | "legacy", value: unknown): Record<string, unknown> => {
           // Release 0.1.x searched the finished output once more.
-          if (mode === "legacy") {
-            store.redactor.legacy = true;
-            return store.redactor.payload(store.redactor.print(value)) as Record<string, unknown>;
-          }
+          if (mode === "legacy") return store.redactor.payload(store.redactor.print(value)) as Record<string, unknown>;
           store.redactor.hidden = false;
           const result = (mode === "show" ? store.redactor.shown(value) : store.redactor.print(value)) as Record<string, unknown>;
           if (mode !== "hide" || !store.redactor.hidden) return result;

@@ -241,10 +241,11 @@ test("a hosted run without showSecrets prints what release 0.1.x printed, withou
   expect(environmentProfile.stdout).not.toContain(SECRETS_HIDDEN.slice(0, 40));
 });
 
-test("a hosted run follows an explicit showSecrets false or true", async () => {
+test("a hosted run hides without a notice for showSecrets false and shows for true", async () => {
   writeFileSync(config, JSON.stringify({ version: 1, profiles: { hidden: profile({ showSecrets: false }), shown: profile({ showSecrets: true }) } }), { mode: 0o600 });
   const hidden = await cli(hostedGet, [{ body: hostedVendor }], { HYBRID_AXI_HOSTED: "1" }, "hidden");
-  expect(hidden.body.help).toEqual([SECRETS_HIDDEN]);
+  expect(hidden.body.result).toMatchObject({ password: "***redacted***", note: "plain" });
+  expect(hidden.stdout).not.toContain(SECRETS_HIDDEN.slice(0, 40));
   const shown = await cli(hostedGet, [{ body: hostedVendor }], { HYBRID_AXI_HOSTED: "1" }, "shown");
   for (const value of shownValues) expect(shown.stdout).toContain(value);
 });

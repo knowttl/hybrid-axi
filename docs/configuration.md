@@ -45,6 +45,7 @@ Only help and the version still answer: `--help`, `<command> --help`, `-v`, `-V`
 
 A host that sets `HYBRID_AXI_HOSTED=1` keeps the earlier opt-in rules.
 `api get` reaches only the reviewed JSON reads and prints them as their named commands do, whatever `showSecrets` says.
+Unless `showSecrets` is `true`, it also hides credential-named fields that a named command prints, such as `webhook_url`.
 `api post`, `put`, `patch` and `delete` accept the paths release 0.1.x accepted, also with a trailing slash or a semicolon, and send them as written.
 Named writes and guarded downloads then need a file profile with `writes.allowWrites: true` and the operation name in `writes.operations`, environment profiles cannot write, and passthrough writes need a file profile.
 A `writes` setting must then name both `allowWrites` and `operations`, as in release 0.1.x, and help prints the text of that release.
@@ -54,10 +55,10 @@ A `writes` setting must then name both `allowWrites` and `operations`, as in rel
 Values that Hybrid Analysis returns under a credential-like field, such as `password` or `token`, and private keys or tokens inside text are replaced by `***redacted***`.
 When the printed output holds such a value, its help says once how to show it.
 A field left out by `--fields` or the row limit does not count.
-In a hosted run (`HYBRID_AXI_HOSTED=1`) without a `showSecrets` setting, at least every value that release 0.1.x hid is hidden and no notice is added.
+In a hosted run (`HYBRID_AXI_HOSTED=1`) that does not set `showSecrets` to `true`, at least every value that release 0.1.x hid is hidden and no notice is added.
 The rules of that release and the current rules each search the original text, and everything either finds is hidden.
 In such a run a write refused with HTTP 401 or 403 leaves the vendor's own message out.
-An explicit `false` hides with the notice, and `true` shows the values, also in a hosted run.
+An explicit `false` hides exactly as no setting does, and `true` shows the values, also in a hosted run.
 Set `"showSecrets": true` on a file profile, or `HYBRID_AXI_SHOW_SECRETS=true` for the environment profile, to show them in reads, in executed write results and in passthrough write results.
 There is no CLI flag for it.
 The API key, the `key/current` fields, write previews, errors and the journal stay redacted.
@@ -73,7 +74,7 @@ Field names are never changed, and the input is not searched for in other text, 
 The only text searched is the error message Hybrid Analysis returns for that same write, where the input is replaced as a whole word.
 Encoded spellings of an input, such as base64 or JSON escapes, are not searched.
 An input shorter than 8 characters stays readable in that message.
-A hosted run without a `showSecrets` setting prints these inputs as release 0.1.x did.
+A hosted run that does not set `showSecrets` to `true` prints these inputs as release 0.1.x did.
 
 ## Environment overrides
 

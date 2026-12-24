@@ -66,11 +66,10 @@ export function credentialStore(options: CredentialContext = {}, redactor = new 
   function showSecrets(profile: SelectedProfile): boolean {
     return secretMode(profile) === "show";
   }
-  // hide and show follow an explicit or default setting. legacy keeps a hosted run without a setting exactly as release 0.1.x printed it.
+  // Only an explicit true shows secrets. Every other hosted run keeps the hiding of release 0.1.x, so an explicit false never hides less than no setting.
   function secretMode(profile: SelectedProfile): "hide" | "show" | "legacy" {
-    const set = profile.source === "env-profile" ? (env.HYBRID_AXI_SHOW_SECRETS ?? "") !== "" : profile.showSecrets !== undefined;
-    if (!set) return hosted() ? "legacy" : "hide";
-    return (profile.source === "env-profile" ? flag("HYBRID_AXI_SHOW_SECRETS") : profile.showSecrets === true) ? "show" : "hide";
+    if (profile.source === "env-profile" ? flag("HYBRID_AXI_SHOW_SECRETS") : profile.showSecrets === true) return "show";
+    return hosted() ? "legacy" : "hide";
   }
   // The API key's permissions decide. Profile settings only restrict, and HYBRID_AXI_READ_ONLY always wins.
   function writeRefusal(profile: AccessSettings, operation: string, kind: WriteKind): WriteRefusal | undefined {
