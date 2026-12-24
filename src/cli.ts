@@ -25,9 +25,8 @@ export async function main(argv = process.argv.slice(2), options: {
   let selectors: { config?: string; profile?: string } = {};
   let localStatus = false;
   // A hosted run prints the help text of release 0.1.x. An invalid HYBRID_AXI_HOSTED still lets help answer.
-  const helpText = <T>(value: T): T => {
-    try { return store.hosted() ? hostedHelp(value) as T : value; } catch { return value; }
-  };
+  const hosted = (): boolean => { try { return store.hosted(); } catch { return false; } };
+  const helpText = <T>(value: T): T => hosted() ? hostedHelp(value) as T : value;
   await runAxiCli({
     description: DESCRIPTION,
     argv: ["scaffold"],
@@ -51,6 +50,11 @@ export async function main(argv = process.argv.slice(2), options: {
         // Output hides vendor secret values unless the profile shows them, and says once how to show them.
         // The notice follows the printed output, so it is decided here and not where a value was marked.
         const present = (mode: "hide" | "show" | "legacy", value: unknown): Record<string, unknown> => {
+          // Release 0.1.x searched the finished output once more.
+          if (mode === "legacy") {
+            store.redactor.legacy = true;
+            return store.redactor.payload(store.redactor.print(value)) as Record<string, unknown>;
+          }
           store.redactor.hidden = false;
           const result = (mode === "show" ? store.redactor.shown(value) : store.redactor.print(value)) as Record<string, unknown>;
           if (mode !== "hide" || !store.redactor.hidden) return result;
@@ -66,12 +70,9 @@ export async function main(argv = process.argv.slice(2), options: {
           const profile = store.select(loaded.config, selectors.profile, selectors.config);
           const credential = store.credentials(profile);
           const mode = store.secretMode(profile);
-          store.redactor.legacy = mode === "legacy";
-          const show = mode === "show";
           const transport = (options.createTransport ?? createTransport)({ ...credential, redact: (value) => store.redactor.payload(value),
             reveal: revealFor(mode, path) });
-          const secrets = { show, legacy: mode === "legacy" };
-          return { transport, secrets, output: (value: unknown) => present(mode, value) };
+          return { transport, secrets: { show: mode === "show" }, output: (value: unknown) => present(mode, value) };
         };
         if (!argv.includes("--help")) {
           // home and auth status report a local failure in their status shape, as release 0.1.x did.
@@ -125,7 +126,7 @@ export async function main(argv = process.argv.slice(2), options: {
           if (submission.command === "quick-scan wait" && result.complete === false) process.exitCode = 1;
           return output(result);
         }
-        const report = parseReport(argv);
+        const report = parseReport(argv, hosted());
         if (report) {
           selectors = { config: report.flags["--config"], profile: report.flags["--profile"] };
           if (report.help) return helpText(report.help);
@@ -140,11 +141,10 @@ export async function main(argv = process.argv.slice(2), options: {
             }
             const credential = store.credentials(profile);
             const mode = store.secretMode(profile);
-            store.redactor.legacy = mode === "legacy";
             const sent = report.passthrough.body;
             if (mode !== "legacy") store.redactor.addCaller(callerSecrets(typeof sent === "string" ? JSON.parse(sent) : sent));
             const transport = (options.createTransport ?? createTransport)({ ...credential, redact: (value) => store.redactor.payload(value),
-              vendorText: (text) => store.redactor.callerText(text), reveal: revealFor(mode, report.passthrough.path) });
+              vendorText: (text) => store.redactor.callerText(text), plainRefusals: mode === "legacy", reveal: revealFor(mode, report.passthrough.path) });
             const response = await transport.passthrough(report.passthrough);
             return present(mode, { method: report.passthrough.method, path: report.passthrough.path, status: response.status, result: response.body });
           }

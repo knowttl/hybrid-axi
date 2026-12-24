@@ -179,6 +179,12 @@ test("unregistered operations and guarded downloads cannot bypass authorization"
   expect(fake.requests).toHaveLength(0);
 });
 
+test("a raw read refuses a path with a semicolon", async () => {
+  const fake = fakeTransport([], { credential });
+  await expect(fake.transport.read("/api/v2/key;x/current")).rejects.toMatchObject({ error: { code: "OPERATION_BLOCKED", operation: "api get" } });
+  expect(fake.requests).toHaveLength(0);
+});
+
 test.each(["/bff/api-docs/v2", "/api/v3/submit/url", "/api/v2/", "/api/v2//submit", "/api/v2/../bff", "/api/v2/submit/%75rl", "/api/v2/submit?url=x", "https://example.invalid/api/v2/submit/url"])("passthrough writes stay on the reviewed API prefixes: %s", async (path) => {
   const fake = fakeTransport([], { credential });
   await expect(fake.transport.passthrough({ method: "POST", path })).rejects.toMatchObject({ error: { code: "OPERATION_BLOCKED", operation: "api post" } });

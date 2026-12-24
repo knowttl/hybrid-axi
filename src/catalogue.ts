@@ -91,17 +91,21 @@ const hostedDescriptions: Record<string, string> = {
   "submit url": "Preview a sandbox URL submission; sending requires write policy, --execute and exact --confirm",
   "quick-scan submit": "Preview conversion of a quick scan into a sandbox analysis; requires write policy, --execute and exact --confirm",
   "report file": `Save one artifact unchanged to a new private file, bounded at 250 MiB; bin, dropped-files and memory require write scope, --execute and exact --confirm. Memory and legacy report formats use the deprecated generic route. ${downloadWarnings.join(" ")}`,
-  "api get": "JSON GET of any path under /api/v2, or /api/labs with --labs. The key's level decides the answer. Shows every field except credential-named ones, in any reviewed read too. Refuses downloads, refreshes and consuming matches in every spelling",
+  "api get": "Reviewed JSON GET only: same decoders, redaction, fields and bounds as named reads; rejects binary, mixed-effect, consuming, refresh and unbound routes",
   ...Object.fromEntries(["post", "put", "patch", "delete"].map((verb) => [`api ${verb}`,
     `Send one ${verb.toUpperCase()} to any path under /api/v2, or /api/labs with --labs, as freely as a read: no profile allowlist, preview, --confirm or journal; refused only by the explicit read-only setting or an environment-only profile; never replayed`])),
 };
 
-// Top-level help and one command's help, with the hosted descriptions.
+const hostedExamples: Record<string, readonly string[]> = {
+  "api get": ["hybrid-axi api get report/<id>/summary", "hybrid-axi api get 'report/<id>/memory-dump/extracted-strings?filename=<name>'", "hybrid-axi api get sample/<sha256>/overview --labs"],
+};
+
+// Top-level help and one command's help, with the hosted descriptions and examples.
 export function hostedHelp(value: unknown): unknown {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
   const shown = value as Record<string, unknown>;
   if (typeof shown.command === "string" && typeof shown.description === "string") {
-    return { ...shown, description: hostedDescriptions[shown.command] ?? shown.description };
+    return { ...shown, description: hostedDescriptions[shown.command] ?? shown.description, examples: hostedExamples[shown.command] ?? shown.examples };
   }
   if (shown.description === DESCRIPTION && shown.commands && typeof shown.commands === "object") {
     return { ...shown, commands: Object.fromEntries(Object.entries(shown.commands).map(([name, text]) => [name, hostedDescriptions[name] ?? text])) };

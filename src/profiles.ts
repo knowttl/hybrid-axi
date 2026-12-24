@@ -141,6 +141,7 @@ export function credentialStore(options: CredentialContext = {}, redactor = new 
       throw new AxiError("Cannot read apiKey SecretRef file", "AUTH_REQUIRED", ["Check the SecretRef file exists and is readable"]);
     }
     redactor.add(value);
+    redactor.legacy = secretMode(profile) === "legacy";
     if (!value?.trim()) throw new AxiError("apiKey is required", "AUTH_REQUIRED", ["Set the selected apiKey SecretRef source; run hybrid-axi auth status --help"]);
     if (/[;=\s\p{Cc}]/u.test(value)) invalid("apiKey contains a header delimiter or control character");
     return { apiKey: value };

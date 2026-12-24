@@ -126,7 +126,7 @@ See [profile write policy](docs/configuration.md#profile-write-policy) for how p
 | `HYBRID_AXI_PROFILE` | Named profile selection | Environment profile, configured default, then sole profile |
 | `HYBRID_AXI_READ_ONLY` | `1`/`true` refuse named and passthrough API writes and guarded downloads. `0`/`false`/empty leave the decision to the profile and the API key. An invalid value stops every command except `--help` and `--version`. | Unset |
 | `HYBRID_AXI_SHOW_SECRETS` | `1`/`true` show vendor secret values to the environment profile, and `0`/`false` hide them. Empty counts as unset. An invalid value stops every command except `--help` and `--version`. | Unset |
-| `HYBRID_AXI_HOSTED` | Set by a hosting service to keep the earlier opt-in rules for writes and downloads. A hosted run without a `showSecrets` setting prints as release 0.1.x did, and an explicit setting is followed. An invalid value stops every command except `--help` and `--version`. | Unset |
+| `HYBRID_AXI_HOSTED` | Set by a hosting service to keep the earlier opt-in rules for writes and downloads and the reviewed routes of `api get`. A hosted run without a `showSecrets` setting prints as release 0.1.x did, and an explicit setting is followed. An invalid value stops every command except `--help` and `--version`. | Unset |
 | `HYBRID_AXI_WRITE_LOG` | Nonblank absolute journal path | `writes.log` in state directory |
 | `XDG_CONFIG_HOME`, `XDG_STATE_HOME` | Absolute config/state bases on Linux/macOS | `~/.config`, `~/.local/state` |
 | `APPDATA`, `LOCALAPPDATA` | Absolute config/state bases on Windows | `~/AppData/Roaming`, `~/AppData/Local` |
